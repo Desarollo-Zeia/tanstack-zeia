@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties } from 'react'
+import { useMemo, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react'
 import { Building2, Check, ChevronDown, ChevronUp, TriangleAlert } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
@@ -13,16 +13,21 @@ import { TONE_COLORS, type NetworkLayerView, type NodeView } from '../lib/networ
 import {
   NETWORK_LAYOUT as L,
   branchPath,
-  feederPath,
   flowDuration,
   flowWidth,
   layoutNetworkMap,
+  pointsLeft,
+  spineX,
 } from '../lib/network-map-layout'
 
 const FLOW_STRONG = '#008C9B'
 
 /** Puntos visibles por tablero antes de agrupar el resto en "+N puntos más". */
 const MAX_VISIBLE_POINTS = 5
+
+/** Barra de los puntos y borde izquierdo de los puntos, en px dentro de cada columna. */
+const SPINE_X = spineX()
+const POINTS_LEFT = pointsLeft()
 
 const EMPTY_VIEW: NodeView = {
   value: null,
@@ -37,7 +42,7 @@ const EMPTY_VIEW: NodeView = {
 }
 
 /** En modo comparar no se enfoca nada: se eligen puntos de varios tableros a la vez. */
-const NO_FOCUS: NetworkSelection = { kind: 'sede' }
+const NO_FOCUS: NetworkSelection = { kind: 'none' }
 
 type RowItem =
   | { kind: 'point'; key: string; point: NetworkPointNode }
@@ -98,6 +103,19 @@ function fillTint(view: NodeView): string {
   return 'rgba(0,183,202,0.08)'
 }
 
+function pct(value: number): string {
+  return `${value}%`
+}
+
+/** Tramo recto de conductor: x en % del ancho del diagrama, y en px. */
+interface Segment {
+  key: string
+  x1: string
+  y1: number
+  x2: string
+  y2: number
+}
+
 interface NetworkMapDiagramProps {
   sedeName: string
   periodShortLabel: string
@@ -111,8 +129,14 @@ interface NetworkMapDiagramProps {
   canAddCompare: boolean
   onSelect: (selection: NetworkSelection) => void
   onToggleCompare: (pointId: number) => void
+  /** Clic en el fondo del mapa (fuera de los nodos): cierra el detalle. */
+  onClearSelection: () => void
 }
 
+/**
+ * Diagrama de arriba hacia abajo: la sede, la barra principal, una columna por
+ * tablero y sus puntos de medición debajo. La geometría está en `network-map-layout`.
+ */
 export function NetworkMapDiagram({
   sedeName,
   periodShortLabel,
@@ -124,6 +148,7 @@ export function NetworkMapDiagram({
   canAddCompare,
   onSelect,
   onToggleCompare,
+  onClearSelection,
 }: NetworkMapDiagramProps) {
   const [hovered, setHovered] = useState<NetworkSelection | null>(null)
   // Solo guarda lo que el usuario abrió o cerró a mano; si no, se decide solo.
@@ -163,13 +188,20 @@ export function NetworkMapDiagram({
 
   // Lo que se resalta: lo que está bajo el cursor o, si no, lo seleccionado.
   const active = compareMode ? NO_FOCUS : (hovered ?? selection)
-  const focusPanelId = active.kind === 'sede' ? null : active.panelId
+  const focusPanelId = active.kind === 'panel' || active.kind === 'point' ? active.panelId : null
   const focusPointKey = active.kind === 'point' ? active.pointKey : null
   const isFocused = focusPanelId != null
   const focusIndex = isFocused ? blocks.findIndex((b) => b.panel.id === focusPanelId) : -1
   const focusBlock = focusIndex >= 0 ? blocks[focusIndex] : null
-  const focusLayout = focusIndex >= 0 ? layout.panels[focusIndex] : null
+  const focusColumn = focusIndex >= 0 ? layout.columns[focusIndex] : null
   const focusStroke = focusBlock ? strokeOf(panelView(focusBlock.panel)) : null
+  const focusColor = !focusStroke
+    ? TONE_COLORS.flow
+    : focusStroke.dashed
+      ? TONE_COLORS.idle
+      : focusStroke.color === TONE_COLORS.flow
+        ? FLOW_STRONG
+        : focusStroke.color
 
   const isPanelLit = (panelId: number) => !isFocused || panelId === focusPanelId
   // Dentro del tablero enfocado, si hay un punto enfocado se atenúan sus hermanos.
@@ -178,61 +210,74 @@ export function NetworkMapDiagram({
 
   const sedeHasFlow = view.layer === 'consumo' ? model.totalKwh > 0 : view.sede.value != null
 
+  // Tronco (sede → barra principal) y la barra, que sale del tronco hacia los dos lados.
+  const trunk: Segment = { key: 'trunk', x1: '50%', y1: L.sedeHeight, x2: '50%', y2: layout.busY }
+  const busSegments: Segment[] = [
+    trunk,
+    { key: 'bus-start', x1: '50%', y1: layout.busY, x2: pct(layout.busStartPct), y2: layout.busY },
+    { key: 'bus-end', x1: '50%', y1: layout.busY, x2: pct(layout.busEndPct), y2: layout.busY },
+  ]
+  // Tramo que alimenta al tablero enfocado: el tronco y la barra hasta su columna.
+  const focusSegments: Segment[] = focusColumn
+    ? [trunk, { key: 'bus-focus', x1: '50%', y1: layout.busY, x2: pct(focusColumn.centerPct), y2: layout.busY }]
+    : []
+
+  const handleBackgroundClick = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (selection.kind === 'none') return
+    if (event.target instanceof Element && event.target.closest('button')) return
+    onClearSelection()
+  }
+
   return (
-    <div
-      className="overflow-x-auto rounded-xl border border-border/70 p-4"
-      style={{
-        backgroundColor: '#FBFCFC',
-        backgroundImage: 'radial-gradient(circle, rgba(136,147,155,0.22) 1px, transparent 1px)',
-        backgroundSize: '18px 18px',
-      }}
-    >
+    // El lienzo (borde y fondo punteado) lo pone la página, que suma la leyenda al pie.
+    <div className="overflow-x-auto p-4" onClick={handleBackgroundClick}>
       <div
-        className="relative"
-        style={{ height: layout.height, minWidth: layout.minWidth }}
+        className="relative mx-auto"
+        style={{ height: layout.height, minWidth: layout.minWidth, maxWidth: layout.maxWidth }}
         role="group"
         aria-label={`Red eléctrica de la sede ${sedeName}`}
         onMouseLeave={() => setHovered(null)}
       >
-        {/* ── Conductores ─────────────────────────────────────────────── */}
+        {/* ── Conductores: tronco, barra principal y alimentadores ─────── */}
         <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible" aria-hidden="true">
           <g className="transition-opacity duration-300" style={{ opacity: isFocused ? 0.3 : 1 }}>
-            <line x1={L.busX} y1={layout.busTop} x2={L.busX} y2={layout.busBottom} stroke={TONE_COLORS.flow} strokeOpacity={0.16} strokeWidth={18} strokeLinecap="round" />
-            <line x1={L.busX} y1={layout.busTop} x2={L.busX} y2={layout.busBottom} stroke={TONE_COLORS.flow} strokeWidth={8} strokeLinecap="round" />
-            {sedeHasFlow && (
-              <line
-                x1={L.busX}
-                y1={layout.busTop}
-                x2={L.busX}
-                y2={layout.busBottom}
-                className="network-flow"
-                stroke="#FFFFFF"
-                strokeOpacity={0.85}
-                strokeWidth={2.5}
-                strokeLinecap="round"
-                style={{ animationDuration: '1.3s' }}
-              />
-            )}
+            {/* El halo va en un solo grupo: donde se juntan los tramos no se oscurece */}
+            <g opacity={0.16}>
+              {busSegments.map((s) => (
+                <line key={s.key} x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} stroke={TONE_COLORS.flow} strokeWidth={18} strokeLinecap="round" />
+              ))}
+            </g>
+            {busSegments.map((s) => (
+              <line key={s.key} x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} stroke={TONE_COLORS.flow} strokeWidth={8} strokeLinecap="round" />
+            ))}
+            {sedeHasFlow &&
+              busSegments.map((s) => (
+                <line
+                  key={s.key}
+                  x1={s.x1}
+                  y1={s.y1}
+                  x2={s.x2}
+                  y2={s.y2}
+                  className="network-flow"
+                  stroke="#FFFFFF"
+                  strokeOpacity={0.85}
+                  strokeWidth={2.5}
+                  strokeLinecap="round"
+                  style={{ animationDuration: '1.3s' }}
+                />
+              ))}
           </g>
 
-          {/* Tramo de barra que alimenta al tablero enfocado */}
-          {focusLayout && focusStroke && (
-            <g>
-              <line
-                x1={L.busX}
-                y1={layout.busTop}
-                x2={L.busX}
-                y2={focusLayout.centerY}
-                stroke={focusStroke.dashed ? TONE_COLORS.idle : focusStroke.color === TONE_COLORS.flow ? FLOW_STRONG : focusStroke.color}
-                strokeWidth={8}
-                strokeLinecap="round"
-              />
-              {!focusStroke.dashed && (
+          {/* Tramo que alimenta al tablero enfocado */}
+          {focusSegments.map((s) => (
+            <g key={s.key}>
+              <line x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} stroke={focusColor} strokeWidth={8} strokeLinecap="round" />
+              {focusStroke && !focusStroke.dashed && (
                 <line
-                  x1={L.busX}
-                  y1={layout.busTop}
-                  x2={L.busX}
-                  y2={focusLayout.centerY}
+                  x1={s.x1}
+                  y1={s.y1}
+                  x2={s.x2}
+                  y2={s.y2}
                   className="network-flow"
                   stroke="#FFFFFF"
                   strokeOpacity={0.9}
@@ -242,23 +287,33 @@ export function NetworkMapDiagram({
                 />
               )}
             </g>
-          )}
+          ))}
 
-          {blocks.map(({ panel, rows }, i) => {
-            const pl = layout.panels[i]
+          {blocks.map(({ panel }, i) => {
+            const column = layout.columns[i]
             const pv = panelView(panel)
             const stroke = strokeOf(pv)
             const width = stroke.dashed ? 2 : flowWidth(pv.share, 2.5, 12)
             const lit = isPanelLit(panel.id)
-            const feeder = feederPath(pl.centerY)
+            const x = pct(column.centerPct)
 
             return (
               <g key={panel.key} className="transition-opacity duration-300" style={{ opacity: lit ? 1 : 0.2 }}>
-                <path d={feeder} fill="none" stroke={stroke.color} strokeWidth={width} strokeDasharray={stroke.dashed ? '4 5' : undefined} />
+                <line
+                  x1={x}
+                  y1={layout.busY}
+                  x2={x}
+                  y2={layout.panelTop}
+                  stroke={stroke.color}
+                  strokeWidth={width}
+                  strokeDasharray={stroke.dashed ? '4 5' : undefined}
+                />
                 {!stroke.dashed && lit && (
-                  <path
-                    d={feeder}
-                    fill="none"
+                  <line
+                    x1={x}
+                    y1={layout.busY}
+                    x2={x}
+                    y2={layout.panelTop}
                     className="network-flow"
                     stroke="#FFFFFF"
                     strokeOpacity={0.85}
@@ -267,108 +322,124 @@ export function NetworkMapDiagram({
                     style={{ animationDuration: flowDuration(pv.share) }}
                   />
                 )}
-
-                {rows.map((row, j) => {
-                  const rl = pl.rows[j]
-                  const rv = row.kind === 'point' ? pointView(row.point) : EMPTY_VIEW
-                  const rs = row.kind === 'more' ? { color: TONE_COLORS.flow, dashed: true } : strokeOf(rv)
-                  const rowWidth = rs.dashed ? 1.5 : flowWidth(rv.share, 1.5, 7)
-                  const rowLit = isRowLit(panel.id, row.key)
-                  const d = branchPath(pl.centerY, rl.centerY)
-                  return (
-                    <g key={row.key} className="transition-opacity duration-300" style={{ opacity: rowLit ? 1 : 0.22 }}>
-                      <path
-                        d={d}
-                        fill="none"
-                        stroke={rs.color}
-                        strokeWidth={rowWidth}
-                        strokeDasharray={rs.dashed ? '3 4' : undefined}
-                        strokeLinejoin="round"
-                      />
-                      {!rs.dashed && lit && rowLit && (
-                        <path
-                          d={d}
-                          fill="none"
-                          className="network-flow"
-                          stroke="#FFFFFF"
-                          strokeOpacity={0.85}
-                          strokeWidth={Math.max(1, rowWidth * 0.35)}
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          style={{ animationDuration: flowDuration(rv.share) }}
-                        />
-                      )}
-                    </g>
-                  )
-                })}
-
-                {/* Bornes: derivación en la barra y salida del tablero */}
-                <circle cx={L.busX} cy={pl.centerY} r={5} fill="#FFFFFF" stroke={stroke.color} strokeWidth={2.5} />
-                <circle cx={L.panelX + L.panelWidth} cy={pl.centerY} r={4} fill="#FFFFFF" stroke={stroke.color} strokeWidth={2} />
+                {/* Bornes: derivación en la barra y entrada del tablero */}
+                <circle cx={x} cy={layout.busY} r={5} fill="#FFFFFF" stroke={stroke.color} strokeWidth={2.5} />
+                <circle cx={x} cy={layout.panelTop} r={4} fill="#FFFFFF" stroke={stroke.color} strokeWidth={2} />
               </g>
             )
           })}
 
-          <circle cx={L.busX} cy={layout.busTop} r={6} fill="#FFFFFF" stroke={TONE_COLORS.flow} strokeWidth={3} />
+          {/* Bornes de la acometida y del empalme tronco–barra */}
+          <circle cx="50%" cy={L.sedeHeight} r={6} fill="#FFFFFF" stroke={TONE_COLORS.flow} strokeWidth={3} />
+          <circle cx="50%" cy={layout.busY} r={6} fill="#FFFFFF" stroke={TONE_COLORS.flow} strokeWidth={3} />
         </svg>
 
         {/* ── Sede (acometida) ────────────────────────────────────────── */}
-        <button
-          type="button"
-          onClick={() => onSelect({ kind: 'sede' })}
-          onMouseEnter={() => setHovered(null)}
-          aria-pressed={selection.kind === 'sede'}
-          aria-label={`Sede ${sedeName}: ${view.sede.value ? `${view.sede.value} ${view.sede.unit}` : 'cargando'}${view.sede.caption ? `, ${view.sede.caption}` : ''}`}
-          className={cn(
-            'network-node-in absolute flex items-center gap-3 rounded-xl bg-primary px-4 text-left text-white shadow-medium transition-shadow duration-300',
-            'hover:shadow-glow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2',
-            selection.kind === 'sede' && 'ring-2 ring-primary/40 ring-offset-2'
-          )}
-          style={{ left: 0, top: 0, width: L.panelX + L.panelWidth, height: L.sourceHeight }}
-        >
-          {view.sede.badge && (
-            <span className="absolute -top-2.5 right-3 rounded-full bg-danger px-2 py-0.5 text-[10px] font-semibold text-white shadow-soft">
-              {view.sede.badge}
-            </span>
-          )}
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/20">
-            <Building2 className="h-5 w-5" />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-[10px] font-semibold uppercase tracking-[0.18em] text-white/75">
-              Sede · {periodShortLabel}
-            </span>
-            <span className="block truncate text-base font-semibold leading-tight" title={sedeName}>
-              {sedeName}
-            </span>
-            {view.sede.caption && (
-              <span className="block truncate text-[11px] font-medium text-white/85">{view.sede.caption}</span>
+        <div className="absolute inset-x-0 top-0 flex justify-center">
+          <button
+            type="button"
+            onClick={() => onSelect({ kind: 'sede' })}
+            onMouseEnter={() => setHovered(null)}
+            aria-pressed={selection.kind === 'sede'}
+            aria-label={`Sede ${sedeName}: ${view.sede.value ? `${view.sede.value} ${view.sede.unit}` : 'cargando'}${view.sede.caption ? `, ${view.sede.caption}` : ''}`}
+            className={cn(
+              'network-node-in relative flex w-full items-center gap-3 rounded-xl bg-primary px-4 text-left text-white shadow-medium transition-shadow duration-300',
+              'hover:shadow-glow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2',
+              selection.kind === 'sede' && 'ring-2 ring-primary/40 ring-offset-2'
             )}
-          </span>
-          <span className="shrink-0 text-right">
-            {view.sede.value != null ? (
-              <span className="block font-mono text-xl font-bold leading-tight tabular-nums">{view.sede.value}</span>
-            ) : view.isLoading ? (
-              <span className="block h-6 w-20 animate-pulse rounded bg-white/25" />
-            ) : (
-              <span className="block font-mono text-xl font-bold leading-tight text-white/70">—</span>
+            style={{ maxWidth: L.sedeWidth, height: L.sedeHeight }}
+          >
+            {view.sede.badge && (
+              <span className="absolute -top-2.5 right-3 rounded-full bg-danger px-2 py-0.5 text-[10px] font-semibold text-white shadow-soft">
+                {view.sede.badge}
+              </span>
             )}
-            <span className="block text-[10px] font-semibold tracking-wider text-white/75">{view.sede.unit}</span>
-          </span>
-        </button>
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/20">
+              <Building2 className="h-5 w-5" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[10px] font-semibold uppercase tracking-[0.18em] text-white/75">
+                Sede · {periodShortLabel}
+              </span>
+              <span className="block truncate text-base font-semibold leading-tight" title={sedeName}>
+                {sedeName}
+              </span>
+              {view.sede.caption && (
+                <span className="block truncate text-[11px] font-medium text-white/85">{view.sede.caption}</span>
+              )}
+            </span>
+            <span className="shrink-0 text-right">
+              {view.sede.value != null ? (
+                <span className="block font-mono text-xl font-bold leading-tight tabular-nums">{view.sede.value}</span>
+              ) : view.isLoading ? (
+                <span className="block h-6 w-20 animate-pulse rounded bg-white/25" />
+              ) : (
+                <span className="block font-mono text-xl font-bold leading-tight text-white/70">—</span>
+              )}
+              <span className="block text-[10px] font-semibold tracking-wider text-white/75">{view.sede.unit}</span>
+            </span>
+          </button>
+        </div>
 
-        {/* ── Tableros y puntos ───────────────────────────────────────── */}
+        {/* ── Una columna por tablero, con sus puntos debajo ──────────── */}
         {blocks.map(({ panel, rows }, i) => {
-          const pl = layout.panels[i]
+          const column = layout.columns[i]
           const pv = panelView(panel)
           const lit = isPanelLit(panel.id)
           const stroke = strokeOf(pv)
           const isPanelSelected = selection.kind === 'panel' && selection.panelId === panel.id
           const panelDelay = i * 60
           const isDanger = pv.tone === 'peak'
+          // De abajo hacia arriba: el tramo de barra bajo el tablero lo dibuja el primer punto
+          // (el de más consumo) y la barra se va afinando hacia abajo.
+          const branches = rows.map((row, j) => ({ row, rowLayout: column.rows[j] })).reverse()
 
           return (
-            <div key={panel.key}>
+            <div
+              key={panel.key}
+              className="absolute"
+              style={{ left: pct(column.leftPct), width: pct(column.widthPct), top: layout.panelTop, height: column.height }}
+            >
+              {/* Barra de los puntos: baja del tablero y entra a cada punto */}
+              <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible" aria-hidden="true">
+                <g className="transition-opacity duration-300" style={{ opacity: lit ? 1 : 0.2 }}>
+                  {branches.map(({ row, rowLayout }) => {
+                    const rv = row.kind === 'point' ? pointView(row.point) : EMPTY_VIEW
+                    const rs = row.kind === 'more' ? { color: TONE_COLORS.flow, dashed: true } : strokeOf(rv)
+                    const rowWidth = rs.dashed ? 1.5 : flowWidth(rv.share, 1.5, 7)
+                    const rowLit = isRowLit(panel.id, row.key)
+                    const d = branchPath(rowLayout.centerY)
+                    return (
+                      <g key={row.key} className="transition-opacity duration-300" style={{ opacity: rowLit ? 1 : 0.22 }}>
+                        <path
+                          d={d}
+                          fill="none"
+                          stroke={rs.color}
+                          strokeWidth={rowWidth}
+                          strokeDasharray={rs.dashed ? '3 4' : undefined}
+                          strokeLinejoin="round"
+                        />
+                        {!rs.dashed && lit && rowLit && (
+                          <path
+                            d={d}
+                            fill="none"
+                            className="network-flow"
+                            stroke="#FFFFFF"
+                            strokeOpacity={0.85}
+                            strokeWidth={Math.max(1, rowWidth * 0.35)}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            style={{ animationDuration: flowDuration(rv.share) }}
+                          />
+                        )}
+                      </g>
+                    )
+                  })}
+                  {/* Borne de salida del tablero */}
+                  <circle cx={SPINE_X} cy={L.panelHeight} r={4} fill="#FFFFFF" stroke={stroke.color} strokeWidth={2} />
+                </g>
+              </svg>
+
               <button
                 type="button"
                 onClick={() => onSelect({ kind: 'panel', panelId: panel.id })}
@@ -379,7 +450,7 @@ export function NetworkMapDiagram({
                 aria-pressed={isPanelSelected}
                 aria-label={`Tablero ${panel.name}: ${pv.aria}`}
                 className={cn(
-                  'network-node-in absolute flex flex-col rounded-xl border bg-card px-4 py-3 text-left shadow-soft',
+                  'network-node-in absolute flex flex-col rounded-xl border bg-card px-4 pb-3 pt-3.5 text-left shadow-soft',
                   'transition-[box-shadow,border-color,opacity] duration-300',
                   'hover:shadow-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
                   isPanelSelected
@@ -390,14 +461,23 @@ export function NetworkMapDiagram({
                         ? 'border-warning/40 hover:border-warning/60'
                         : 'border-border hover:border-primary/40'
                 )}
-                style={{ left: L.panelX, top: pl.top, width: L.panelWidth, height: L.panelHeight, opacity: lit ? 1 : 0.45, ...delay(panelDelay) }}
+                style={{
+                  left: L.columnPadding,
+                  right: L.columnPadding,
+                  top: 0,
+                  height: L.panelHeight,
+                  opacity: lit ? 1 : 0.45,
+                  ...delay(panelDelay),
+                }}
               >
-                <span aria-hidden className="absolute bottom-3 left-0 top-3 w-1 rounded-r-full" style={{ backgroundColor: stroke.color }} />
-                {/* Etiqueta sobre el borde: así no le quita espacio al tipo de tablero */}
+                {/* Franja superior: por ahí entra el alimentador */}
+                <span aria-hidden className="absolute inset-x-4 top-0 h-1 rounded-b-full" style={{ backgroundColor: stroke.color }} />
+                {/* Etiqueta sobre el borde, a la derecha: el alimentador entra por el centro */}
                 {pv.badge && (
                   <span
+                    title={pv.badge}
                     className={cn(
-                      'absolute -top-2.5 right-3 max-w-[85%] truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-white shadow-soft',
+                      'absolute -top-2.5 right-3 max-w-[calc(50%-1.25rem)] truncate rounded-full px-2 py-0.5 text-[10px] font-semibold text-white shadow-soft',
                       isDanger ? 'bg-danger' : 'bg-warning'
                     )}
                   >
@@ -454,10 +534,10 @@ export function NetworkMapDiagram({
               </button>
 
               {rows.map((row, j) => {
-                const rl = pl.rows[j]
+                const rl = column.rows[j]
                 const rowStyle: CSSProperties = {
-                  left: L.pointX,
-                  right: 0,
+                  left: POINTS_LEFT,
+                  right: L.columnPadding,
                   top: rl.top,
                   height: L.rowHeight,
                   ...delay(panelDelay + (j + 1) * 40),
@@ -470,8 +550,8 @@ export function NetworkMapDiagram({
                       className="network-node-in absolute flex flex-col justify-center gap-1.5 rounded-lg border border-border bg-card px-3"
                       style={rowStyle}
                     >
-                      <span className="block h-3 w-1/2 animate-pulse rounded bg-muted" />
-                      <span className="block h-2.5 w-1/4 animate-pulse rounded bg-muted" />
+                      <span className="block h-3 w-2/3 animate-pulse rounded bg-muted" />
+                      <span className="block h-2.5 w-1/3 animate-pulse rounded bg-muted" />
                     </div>
                   )
                 }
@@ -525,6 +605,9 @@ export function NetworkMapDiagram({
                 const compareColor = point.id != null ? compareColors.get(point.id) : undefined
                 const isCompared = compareColor != null
                 const compareBlocked = compareMode && (!canCompare || (!isCompared && !canAddCompare))
+                const deviceLine = point.isOtherLoads ? 'Sin medición directa' : !point.isActive ? 'Inactivo' : point.deviceName
+                // Sin cifra, el motivo va en la misma línea: no se repite si dice lo mismo.
+                const deviceText = rv.value == null && rv.secondary === deviceLine ? null : deviceLine
 
                 const handleClick = () => {
                   if (!compareMode) onSelect(pointSelection)
@@ -559,7 +642,7 @@ export function NetworkMapDiagram({
                         : undefined
                     }
                     className={cn(
-                      'network-node-in absolute flex items-center gap-3 overflow-hidden rounded-lg border bg-card pr-3 text-left',
+                      'network-node-in absolute flex items-center overflow-hidden rounded-lg border bg-card pr-3 text-left',
                       compareMode && canCompare ? 'pl-10' : 'pl-3',
                       'transition-[box-shadow,border-color,opacity] duration-300 disabled:cursor-not-allowed',
                       'hover:shadow-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
@@ -592,53 +675,60 @@ export function NetworkMapDiagram({
                         {isCompared && <Check className="h-3 w-3" strokeWidth={3} />}
                       </span>
                     )}
-                    <span
-                      aria-hidden
-                      className="relative h-2.5 w-2.5 shrink-0 rounded-full"
-                      style={
-                        rs.dashed
-                          ? { border: `2px solid ${rs.color}`, backgroundColor: '#FFFFFF' }
-                          : { backgroundColor: rs.color, boxShadow: `0 0 0 3px ${rs.color}26` }
-                      }
-                    />
                     <span className="relative min-w-0 flex-1">
-                      <span className="block truncate text-[13px] font-medium leading-tight text-foreground" title={point.name}>
-                        {point.name}
-                      </span>
-                      <span className="block truncate text-[11px] leading-tight text-text-muted">
-                        {point.isOtherLoads ? 'Sin medición directa' : !point.isActive ? 'Inactivo' : (point.deviceName ?? '—')}
-                      </span>
-                    </span>
-                    <span className="relative max-w-[55%] shrink-0 text-right">
-                      {view.isLoading && rv.value == null ? (
-                        <span className="ml-auto block h-3.5 w-16 animate-pulse rounded bg-muted" />
-                      ) : rv.value == null ? (
-                        // Sin cifra en esta capa: solo el motivo, sin un "—" suelto.
+                      {/* Línea 1: el nombre, con todo el ancho */}
+                      <span className="flex items-center gap-2">
                         <span
-                          className={cn(
-                            'block truncate text-[11px] leading-tight',
-                            rv.secondaryTone === 'warning' ? 'font-semibold text-warning' : 'text-text-muted'
-                          )}
-                        >
-                          {rv.secondary ?? 'Sin datos'}
+                          aria-hidden
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={
+                            rs.dashed
+                              ? { border: `2px solid ${rs.color}`, backgroundColor: '#FFFFFF' }
+                              : { backgroundColor: rs.color, boxShadow: `0 0 0 3px ${rs.color}26` }
+                          }
+                        />
+                        <span className="min-w-0 truncate text-[13px] font-medium leading-tight text-foreground" title={point.name}>
+                          {point.name}
                         </span>
-                      ) : (
-                        <>
-                          <span className="block font-mono text-[13px] font-semibold leading-tight tabular-nums text-text-primary">
-                            {rv.value} <span className="text-[10px]">{rv.unit}</span>
+                      </span>
+                      {/* Línea 2: el medidor cede espacio a la cifra cuando la columna es angosta */}
+                      <span className="mt-1 flex items-baseline gap-2 pl-[18px]">
+                        <span
+                          className="min-w-0 flex-1 truncate text-[11px] leading-tight text-text-muted"
+                          title={deviceText ?? undefined}
+                        >
+                          {deviceText}
+                        </span>
+                        {view.isLoading && rv.value == null ? (
+                          <span className="block h-3 w-14 shrink-0 animate-pulse rounded bg-muted" />
+                        ) : rv.value == null ? (
+                          // Sin cifra en esta capa: solo el motivo, sin un "—" suelto.
+                          <span
+                            className={cn(
+                              'max-w-[75%] shrink-0 truncate text-[11px] leading-tight',
+                              rv.secondaryTone === 'warning' ? 'font-semibold text-warning' : 'text-text-muted'
+                            )}
+                          >
+                            {rv.secondary ?? 'Sin datos'}
                           </span>
-                          {rv.secondary && (
-                            <span
-                              className={cn(
-                                'block truncate font-mono text-[11px] leading-tight tabular-nums',
-                                rv.secondaryTone === 'warning' ? 'font-semibold text-warning' : 'text-text-muted'
-                              )}
-                            >
-                              {rv.secondary}
+                        ) : (
+                          <span className="flex min-w-0 max-w-[80%] shrink-0 items-baseline gap-1.5">
+                            <span className="shrink-0 font-mono text-[13px] font-semibold leading-tight tabular-nums text-text-primary">
+                              {rv.value} <span className="text-[10px]">{rv.unit}</span>
                             </span>
-                          )}
-                        </>
-                      )}
+                            {rv.secondary && (
+                              <span
+                                className={cn(
+                                  'min-w-0 truncate font-mono text-[11px] leading-tight tabular-nums',
+                                  rv.secondaryTone === 'warning' ? 'font-semibold text-warning' : 'text-text-muted'
+                                )}
+                              >
+                                {rv.secondary}
+                              </span>
+                            )}
+                          </span>
+                        )}
+                      </span>
                     </span>
                   </button>
                 )

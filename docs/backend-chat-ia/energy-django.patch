@@ -1,0 +1,32 @@
+diff --git a/apps/accounts/api/v1/serializers.py b/apps/accounts/api/v1/serializers.py
+index b64106b..fa40778 100644
+--- a/apps/accounts/api/v1/serializers.py
++++ b/apps/accounts/api/v1/serializers.py
+@@ -197,13 +197,26 @@ class RetrieveUserSerializer(EnergyModulesMixin, serializers.ModelSerializer):
+ 
+ class UserMeSerializer(EnergyModulesMixin, serializers.ModelSerializer):
+     enterprise_name = serializers.SerializerMethodField()
++    companies       = serializers.SerializerMethodField()
+     energy_modules  = serializers.SerializerMethodField()
+ 
+     class Meta:
+         model  = User
+         fields = ('id', 'email', 'first_name', 'last_name', 'enterprise_name',
+-                  'is_user_energy_monitoring', 'energy_modules')
++                  'companies', 'is_user_energy_monitoring', 'energy_modules')
+ 
+     def get_enterprise_name(self, user):
+         roles = user.enterprise_roles.all()
+         return roles[0].enterprise.name if roles else None
++
++    def get_companies(self, user):
++        # Mismo formato que el login (UserDetailSerializer). Lo usa zeia-ia
++        # (chat de clientes) para saber qué empresas puede consultar el usuario.
++        return [
++            {
++                'id':   role.enterprise.id,
++                'name': role.enterprise.name,
++                'role': role.role,
++            }
++            for role in user.enterprise_roles.all()
++        ]

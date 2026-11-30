@@ -25,8 +25,9 @@ import { isNetworkLayer, type NetworkLayer } from '../lib/network-layers'
 
 /**
  * Estado del Mapa de Red, todo en la URL: sede, período, capa, elemento
- * seleccionado (tablero/punto) y puntos en comparación. El mapa reemplaza a
- * los selectores: elegir en el diagrama es elegir el filtro.
+ * seleccionado (tablero/punto, o `info=sede` para el detalle de la sede; sin
+ * nada, el mapa se ve solo) y puntos en comparación. El mapa reemplaza a los
+ * selectores: elegir en el diagrama es elegir el filtro.
  */
 export type PeriodStatus = 'ready' | 'loading' | 'unavailable' | 'pick'
 
@@ -98,14 +99,24 @@ export function useMapaFilters() {
   }, [periodo, today, sedeId, isLoadingCycles, currentCycle, search.desde, search.hasta])
 
   const layer: NetworkLayer = isNetworkLayer(search.capa) ? search.capa : 'consumo'
-  const selection = useMemo(() => selectionFromSearch(search.tablero, search.punto), [search.tablero, search.punto])
+  const selection = useMemo(
+    () => selectionFromSearch(search.tablero, search.punto, search.info),
+    [search.tablero, search.punto, search.info]
+  )
   const compareIds = useMemo(() => parseCompareIds(search.comparar), [search.comparar])
 
   const setSedeId = useCallback(
     (id: number) => {
-      // La selección y la comparación pertenecen a la sede anterior.
+      // La selección (y su detalle abierto) y la comparación pertenecen a la sede anterior.
       navigate({
-        search: (prev) => ({ ...prev, sede: String(id), tablero: undefined, punto: undefined, comparar: undefined }),
+        search: (prev) => ({
+          ...prev,
+          sede: String(id),
+          tablero: undefined,
+          punto: undefined,
+          info: undefined,
+          comparar: undefined,
+        }),
         resetScroll: false,
       })
     },

@@ -1,5 +1,6 @@
-import { useCallback, useMemo, useState, type ReactNode } from 'react'
-import { Building2, CalendarDays, Network } from 'lucide-react'
+import { useCallback, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { Building2, CalendarDays, MousePointerClick } from 'lucide-react'
+import { cn } from '@/lib/utils'
 import { DashboardShell } from '@/features/dashboard/components/shell'
 import { NetworkMapFilters } from '@/features/dashboard/components/network-map-filters'
 import { NetworkMapDiagram } from '@/features/dashboard/components/network-map-diagram'
@@ -36,11 +37,30 @@ import {
 import { buildLayerView } from '@/features/dashboard/lib/network-layers'
 import { getCycleLabel } from '@/features/dashboard/lib/billing-format'
 import { usePersistFilterSelection } from '@/hooks/use-persist-filter-selection'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
+
+/** Lienzo del mapa: fondo punteado de plano técnico, debajo del diagrama y de su leyenda. */
+const CANVAS_STYLE: CSSProperties = {
+  backgroundColor: '#FBFCFC',
+  backgroundImage: 'radial-gradient(circle, rgba(136,147,155,0.22) 1px, transparent 1px)',
+  backgroundSize: '18px 18px',
+}
+
+/**
+ * Dónde va el detalle. Desde 1160 px, en una columna al lado del mapa que queda
+ * fija al hacer scroll (el mapa se angosta para hacerle lugar). En pantallas más
+ * angostas, como panel sobre el lado derecho.
+ */
+const INSPECTOR_PLACEMENT = cn(
+  'network-drawer-panel fixed inset-y-0 right-0 z-40 w-full max-w-[400px] border-l border-border shadow-2xl',
+  'min-[1160px]:sticky min-[1160px]:bottom-auto min-[1160px]:right-auto min-[1160px]:top-0 min-[1160px]:z-auto',
+  'min-[1160px]:w-auto min-[1160px]:max-w-none min-[1160px]:max-h-[calc(100dvh-7rem)]',
+  'min-[1160px]:rounded-xl min-[1160px]:border min-[1160px]:shadow-soft'
+)
 
 export function MapaPage() {
   const filters = useMapaFilters()
-  const { sedeId, currentHeadquarter, range, periodStatus, layer, selection, compareIds, today } = filters
+  const { sedeId, currentHeadquarter, range, periodStatus, layer, selection, compareIds, today, setSelection } = filters
   const todayKey = toDateKey(today)
 
   // Primero lo que se ve: el diagrama (consumo) y la capa elegida; lo demás espera su turno.
@@ -50,6 +70,9 @@ export function MapaPage() {
   const cost = useNetworkEnergyCost(sedeId, range, todayKey, layer === 'costo' ? 'high' : 'normal')
 
   const resolved = resolveNetworkSelection(selection, model)
+  // Sin nada elegido no hay panel de detalle: el mapa se ve solo.
+  const inspected = resolved.kind === 'none' ? null : resolved
+  const selectedPanel = resolved.kind === 'panel' || resolved.kind === 'point' ? resolved.panel : null
   const selectedPanelId = resolved.kind === 'point' ? resolved.panel.id : null
 
   // Umbrales por punto: de todos los tableros en la capa Potencia; si no, solo del punto elegido.
@@ -107,6 +130,7 @@ export function MapaPage() {
 
   const [detail, setDetail] = useState<NetworkDetailKind | null>(null)
   const closeDetail = useCallback(() => setDetail(null), [])
+  const closeInspector = useCallback(() => setSelection({ kind: 'none' }), [setSelection])
 
   // La selección del mapa es el filtro de los demás módulos: se persiste igual que sus selects.
   const panelCandidates = useMemo(() => model.panels.map((p) => ({ id: p.id })), [model.panels])
@@ -116,7 +140,7 @@ export function MapaPage() {
   )
   usePersistFilterSelection('energy', {
     sede: { value: sedeId, candidates: filters.headquarters },
-    panel: { value: resolved.kind === 'sede' ? null : resolved.panel.id, candidates: panelCandidates },
+    panel: { value: selectedPanel?.id ?? null, candidates: panelCandidates },
     punto: { value: resolved.kind === 'point' ? resolved.point.id : null, candidates: pointCandidates },
   })
 
@@ -126,16 +150,22 @@ export function MapaPage() {
     filters.setSedeId(id)
   }
 
-  const header = (
-    <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
-      <div className="flex items-center gap-4">
-        {/* Sin sidebar en el mapa: los demás módulos quedan en este menú */}
-        <ModulesMenu />
-        <div>
-          <h1 className="text-2xl font-bold text-primary">Mapa de Red</h1>
-          <p className="text-primary">Tu red eléctrica de un vistazo: de la acometida a cada punto de medición</p>
-        </div>
-      </div>
+  // Las capas y el modo comparar solo tienen sentido con el mapa en pantalla.
+  const showMap =
+    !filters.isLoadingHeadquarters &&
+    periodStatus === 'ready' &&
+    range != null &&
+    currentHeadquarter != null &&
+    sedeId != null &&
+    model.panels.length > 0
+
+  // Una sola barra compacta y en gris: lo primero que se ve y lo que resalta es el mapa.
+  const toolbar = (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      {/* Sin sidebar en el mapa: los demás módulos quedan en este menú */}
+      <ModulesMenu />
+      <h1 className="text-base font-semibold text-foreground">Mapa de Red</h1>
+      <span aria-hidden="true" className="h-5 w-px bg-black/10" />
       <NetworkMapFilters
         headquarters={filters.headquarters}
         sedeId={sedeId}
@@ -149,6 +179,12 @@ export function MapaPage() {
         onPeriodoChange={filters.setPeriodo}
         onCustomRange={filters.setCustomRange}
       />
+      {showMap && (
+        <div className="flex flex-wrap items-center gap-2 lg:ml-auto">
+          <NetworkLayerSwitch layer={layer} onChange={filters.setLayer} />
+          <NetworkCompareToggle active={isComparing} onToggle={isComparing ? exitCompare : () => setCompareModeOn(true)} />
+        </div>
+      )}
     </div>
   )
 
@@ -185,30 +221,15 @@ export function MapaPage() {
     body = <EmptyState icon={<Building2 className="mx-auto h-12 w-12 text-text-muted/40" />} text={`${currentHeadquarter.name} no tiene tableros activos`} />
   } else {
     body = (
-      // Sin sidebar, el detalle cabe al lado del mapa desde 1160 px (el diagrama mide 632 px como mínimo).
-      <div className="grid items-start gap-4 min-[1160px]:grid-cols-[minmax(0,1fr)_360px]">
-        <Card className="min-w-0">
-          <CardHeader className="gap-3 space-y-0 pb-4">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <Network className="h-4 w-4 text-primary" />
-                  Red eléctrica · {currentHeadquarter.name}
-                </CardTitle>
-                <CardDescription className="mt-1">
-                  {range.label} · {model.panels.length} tablero{model.panels.length !== 1 ? 's' : ''}
-                  {model.isComplete && ` · ${model.pointCount} punto${model.pointCount !== 1 ? 's' : ''} de medición`}
-                </CardDescription>
+      // Sin nada elegido el mapa usa todo el ancho; al elegir algo, el detalle se abre al lado.
+      <div className={cn('grid items-start gap-4', inspected && 'min-[1160px]:grid-cols-[minmax(0,1fr)_360px]')}>
+        <div className="min-w-0">
+          <div className="rounded-xl border border-border/70 shadow-soft" style={CANVAS_STYLE}>
+            {view.error && (
+              <div className="px-4 pt-2">
+                <ErrorNote text={view.error} />
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <NetworkLayerSwitch layer={layer} onChange={filters.setLayer} />
-                <NetworkCompareToggle active={isComparing} onToggle={isComparing ? exitCompare : () => setCompareModeOn(true)} />
-              </div>
-            </div>
-            <NetworkLayerLegend layer={layer} />
-            {view.error && <ErrorNote text={view.error} />}
-          </CardHeader>
-          <CardContent>
+            )}
             <NetworkMapDiagram
               sedeName={currentHeadquarter.name}
               periodShortLabel={range.shortLabel}
@@ -218,37 +239,54 @@ export function MapaPage() {
               compareMode={isComparing}
               compareColors={compareColors}
               canAddCompare={compareIds.length < MAX_COMPARE_POINTS}
-              onSelect={filters.setSelection}
+              onSelect={setSelection}
               onToggleCompare={filters.toggleCompare}
+              onClearSelection={closeInspector}
             />
-            {isComparing && (
-              <NetworkCompareTray
-                points={comparePoints}
-                onRemove={filters.toggleCompare}
-                onExit={exitCompare}
-                onCompare={() => setDetail('comparar')}
-              />
-            )}
-          </CardContent>
-        </Card>
+            {/* Pie del lienzo: período, leyenda e indicación, pequeños y en gris para no competir con el mapa */}
+            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5 px-4 pb-3">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <span className="text-[11px] font-medium text-text-secondary">{range.label}</span>
+                <NetworkLayerLegend layer={layer} />
+              </div>
+              {!inspected && !isComparing && (
+                <p className="inline-flex items-center gap-1.5 text-[11px] text-text-muted">
+                  <MousePointerClick className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  Haz clic en la sede, un tablero o un punto para ver su detalle
+                </p>
+              )}
+            </div>
+          </div>
+          {isComparing && (
+            <NetworkCompareTray
+              points={comparePoints}
+              onRemove={filters.toggleCompare}
+              onExit={exitCompare}
+              onCompare={() => setDetail('comparar')}
+            />
+          )}
+        </div>
 
-        <NetworkMapInspector
-          sedeId={sedeId}
-          headquarter={currentHeadquarter}
-          model={model}
-          selection={resolved}
-          range={range}
-          today={today}
-          power={power}
-          unbalance={unbalance}
-          cost={cost}
-          devicesById={devicesById}
-          compareIds={compareIds}
-          onSelect={filters.setSelection}
-          onToggleCompare={filters.toggleCompare}
-          onOpenDetail={setDetail}
-          className="min-[1160px]:sticky min-[1160px]:top-0 min-[1160px]:max-h-[calc(100dvh-7rem)] min-[1160px]:overflow-y-auto scrollbar-thin"
-        />
+        {inspected && (
+          <NetworkMapInspector
+            sedeId={sedeId}
+            headquarter={currentHeadquarter}
+            model={model}
+            selection={inspected}
+            range={range}
+            today={today}
+            power={power}
+            unbalance={unbalance}
+            cost={cost}
+            devicesById={devicesById}
+            compareIds={compareIds}
+            onSelect={setSelection}
+            onToggleCompare={filters.toggleCompare}
+            onOpenDetail={setDetail}
+            onClose={closeInspector}
+            className={INSPECTOR_PLACEMENT}
+          />
+        )}
       </div>
     )
   }
@@ -257,7 +295,7 @@ export function MapaPage() {
   let drawer: ReactNode = null
   if (detail && range && sedeId != null && currentHeadquarter) {
     const point = resolved.kind === 'point' && resolved.point.id != null ? resolved.point : null
-    const panel = resolved.kind === 'sede' ? null : resolved.panel
+    const panel = selectedPanel
 
     if (detail === 'comparar' && comparePoints.length >= 2) {
       drawer = (
@@ -306,8 +344,8 @@ export function MapaPage() {
 
   return (
     <DashboardShell showSidebar={false}>
-      <div className="space-y-6">
-        {header}
+      <div className="space-y-3">
+        {toolbar}
         {body}
       </div>
       {drawer}

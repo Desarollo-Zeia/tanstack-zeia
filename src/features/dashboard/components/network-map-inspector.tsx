@@ -1,19 +1,18 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { ArrowRight, CalendarRange, Camera, Check, Cpu, GitCompareArrows, Info, Zap } from 'lucide-react'
-import { Card, CardContent } from '@/components/ui/card'
+import { ArrowRight, CalendarRange, Camera, Check, Cpu, GitCompareArrows, Info, X, Zap } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
   MAX_COMPARE_POINTS,
   formatInstallationDate,
   formatShare,
   toDateKey,
+  type InspectedNetworkSelection,
   type NetworkMapModel,
   type NetworkPanelNode,
   type NetworkPeriodRange,
   type NetworkPointNode,
   type NetworkSelection,
-  type ResolvedNetworkSelection,
 } from '../lib/network-map'
 import type { DeviceMeasurementPoint, Headquarter } from '../types'
 import type { NetworkCostState, NetworkPowerState, NetworkUnbalanceState } from '../hooks/use-network-insights'
@@ -38,7 +37,7 @@ interface NetworkMapInspectorProps {
   sedeId: number
   headquarter: Headquarter
   model: NetworkMapModel
-  selection: ResolvedNetworkSelection
+  selection: InspectedNetworkSelection
   range: NetworkPeriodRange
   today: Date
   power: NetworkPowerState
@@ -49,18 +48,63 @@ interface NetworkMapInspectorProps {
   onSelect: (selection: NetworkSelection) => void
   onToggleCompare: (pointId: number) => void
   onOpenDetail: (detail: NetworkDetailKind) => void
+  /** Cierra el panel: no queda nada elegido y el mapa vuelve a usar todo el ancho. */
+  onClose: () => void
   className?: string
 }
 
+type TrailItem = { label: string; onClick?: () => void }
+
+/** Ruta de lo elegido (sede › tablero › punto); cada nivel de arriba abre su detalle. */
+function trailOf(selection: InspectedNetworkSelection, sedeName: string, onSelect: (selection: NetworkSelection) => void): TrailItem[] {
+  if (selection.kind === 'sede') return [{ label: sedeName }]
+  const { panel } = selection
+  const sede: TrailItem = { label: sedeName, onClick: () => onSelect({ kind: 'sede' }) }
+  if (selection.kind === 'panel') return [sede, { label: panel.name }]
+  return [sede, { label: panel.name, onClick: () => onSelect({ kind: 'panel', panelId: panel.id }) }, { label: selection.point.name }]
+}
+
+/**
+ * Detalle de lo elegido en el mapa (sede, tablero o punto). Solo se muestra
+ * mientras hay algo elegido; se cierra con la X, con Esc o con un clic en el
+ * fondo del mapa.
+ */
 export function NetworkMapInspector(props: NetworkMapInspectorProps) {
-  const { selection, className } = props
+  const { selection, headquarter, onSelect, onClose, className } = props
   const [zoomPhoto, setZoomPhoto] = useState<string | null>(null)
   const selectionKey =
     selection.kind === 'sede' ? 'sede' : selection.kind === 'panel' ? selection.panel.key : selection.point.key
+  const title =
+    selection.kind === 'sede' ? headquarter.name : selection.kind === 'panel' ? selection.panel.name : selection.point.name
+
+  // Esc cierra el detalle, salvo que haya un diálogo encima (lecturas, curva, foto…): primero se cierra ese.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      if (document.querySelector('[aria-modal="true"]')) return
+      onClose()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
 
   return (
-    <Card className={cn('overflow-hidden', className)}>
-      <CardContent className="p-5">
+    <aside aria-label={`Detalle de ${title}`} className={cn('flex flex-col overflow-hidden bg-card text-text-primary', className)}>
+      <div className="flex shrink-0 items-start gap-3 border-b border-border/70 px-5 py-3">
+        <div className="min-w-0 flex-1 pt-1.5">
+          <Breadcrumb items={trailOf(selection, headquarter.name, onSelect)} />
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Cerrar el detalle"
+          title="Cerrar (Esc)"
+          className="-mr-2 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-text-muted transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto p-5 scrollbar-thin">
         <div key={selectionKey} className="animate-fade-in">
           {selection.kind === 'sede' ? (
             <SedeDetail {...props} />
@@ -70,9 +114,9 @@ export function NetworkMapInspector(props: NetworkMapInspectorProps) {
             <PointDetail {...props} panel={selection.panel} point={selection.point} onZoomPhoto={setZoomPhoto} />
           )}
         </div>
-      </CardContent>
+      </div>
       {zoomPhoto && <PhotoModal url={zoomPhoto} onClose={() => setZoomPhoto(null)} />}
-    </Card>
+    </aside>
   )
 }
 
@@ -176,8 +220,7 @@ function PanelDetail({
 
   return (
     <div>
-      <Breadcrumb items={[{ label: headquarter.name, onClick: () => onSelect({ kind: 'sede' }) }, { label: panel.name }]} />
-      <p className="label-executive mt-3">Tablero{panel.typeLabel ? ` · ${panel.typeLabel}` : ''}</p>
+      <p className="label-executive">Tablero{panel.typeLabel ? ` · ${panel.typeLabel}` : ''}</p>
       <h2 className="mt-1 text-lg font-semibold leading-tight text-foreground">{panel.name}</h2>
 
       {panel.status === 'error' ? (
@@ -281,14 +324,7 @@ function PointDetail({
 
   return (
     <div>
-      <Breadcrumb
-        items={[
-          { label: headquarter.name, onClick: () => onSelect({ kind: 'sede' }) },
-          { label: panel.name, onClick: () => onSelect({ kind: 'panel', panelId: panel.id }) },
-          { label: point.name },
-        ]}
-      />
-      <p className="label-executive mt-3">{point.isOtherLoads ? 'Cargas sin medición' : 'Punto de medición'}</p>
+      <p className="label-executive">{point.isOtherLoads ? 'Cargas sin medición' : 'Punto de medición'}</p>
       <h2 className="mt-1 text-lg font-semibold leading-tight text-foreground">{point.name}</h2>
 
       <EnergyHero kwh={point.kwh} isLoading={false}>

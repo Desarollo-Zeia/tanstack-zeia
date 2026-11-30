@@ -402,20 +402,32 @@ export function pointRankInPanel(panel: NetworkPanelNode, point: NetworkPointNod
   return index >= 0 ? { rank: index + 1, of: ranked.length } : null
 }
 
-// ─── Selección (vive en la URL: ?tablero=&punto=) ───────────────────────────
+// ─── Selección (vive en la URL: ?tablero=&punto=, o ?info=sede) ─────────────
 
+/**
+ * `none`: no hay nada elegido y el mapa se ve solo, sin el panel de detalle.
+ * `sede`: el detalle muestra el resumen de la sede.
+ */
 export type NetworkSelection =
+  | { kind: 'none' }
   | { kind: 'sede' }
   | { kind: 'panel'; panelId: number }
   | { kind: 'point'; panelId: number; pointKey: string }
 
 export type ResolvedNetworkSelection =
+  | { kind: 'none' }
   | { kind: 'sede' }
   | { kind: 'panel'; panel: NetworkPanelNode }
   | { kind: 'point'; panel: NetworkPanelNode; point: NetworkPointNode }
 
+/** Lo que muestra el panel de detalle: siempre hay algo elegido. */
+export type InspectedNetworkSelection = Exclude<ResolvedNetworkSelection, { kind: 'none' }>
+
 /** Valor de `?punto=` para la fila "otras cargas" (no tiene id de punto). */
 export const OTHER_LOADS_PARAM = 'otras'
+
+/** Valor de `?info=` con el detalle de la sede abierto (tablero y punto ya van en su parámetro). */
+export const SEDE_INFO_PARAM = 'sede'
 
 function parsePositiveInt(value: string | undefined): number | null {
   if (value == null) return null
@@ -423,9 +435,13 @@ function parsePositiveInt(value: string | undefined): number | null {
   return Number.isInteger(n) && n > 0 ? n : null
 }
 
-export function selectionFromSearch(tablero: string | undefined, punto: string | undefined): NetworkSelection {
+export function selectionFromSearch(
+  tablero: string | undefined,
+  punto: string | undefined,
+  info?: string
+): NetworkSelection {
   const panelId = parsePositiveInt(tablero)
-  if (panelId == null) return { kind: 'sede' }
+  if (panelId == null) return info === SEDE_INFO_PARAM ? { kind: 'sede' } : { kind: 'none' }
   if (punto === OTHER_LOADS_PARAM) return { kind: 'point', panelId, pointKey: otherLoadsKey(panelId, 0) }
   const pointId = parsePositiveInt(punto)
   return pointId != null ? { kind: 'point', panelId, pointKey: pointKey(panelId, pointId) } : { kind: 'panel', panelId }
@@ -434,20 +450,23 @@ export function selectionFromSearch(tablero: string | undefined, punto: string |
 export function selectionToSearch(selection: NetworkSelection): {
   tablero: string | undefined
   punto: string | undefined
+  info: typeof SEDE_INFO_PARAM | undefined
 } {
-  if (selection.kind === 'sede') return { tablero: undefined, punto: undefined }
-  if (selection.kind === 'panel') return { tablero: String(selection.panelId), punto: undefined }
+  if (selection.kind === 'none') return { tablero: undefined, punto: undefined, info: undefined }
+  if (selection.kind === 'sede') return { tablero: undefined, punto: undefined, info: SEDE_INFO_PARAM }
+  if (selection.kind === 'panel') return { tablero: String(selection.panelId), punto: undefined, info: undefined }
   const match = selection.pointKey.match(/^point-\d+-(\d+)$/)
-  return { tablero: String(selection.panelId), punto: match ? match[1] : OTHER_LOADS_PARAM }
+  return { tablero: String(selection.panelId), punto: match ? match[1] : OTHER_LOADS_PARAM, info: undefined }
 }
 
 export function resolveNetworkSelection(
   selection: NetworkSelection,
   model: NetworkMapModel
 ): ResolvedNetworkSelection {
-  if (selection.kind === 'sede') return selection
+  if (selection.kind === 'none' || selection.kind === 'sede') return selection
   const panel = model.panels.find((p) => p.id === selection.panelId)
-  if (!panel) return { kind: 'sede' }
+  // Tablero que ya no está en la sede (enlace viejo): no se abre ningún detalle.
+  if (!panel) return { kind: 'none' }
   if (selection.kind === 'panel') return { kind: 'panel', panel }
   const point = panel.points.find((p) => p.key === selection.pointKey)
   // Mientras el tablero recarga (p.ej. cambio de período) se queda en el tablero.
@@ -455,7 +474,7 @@ export function resolveNetworkSelection(
 }
 
 export function toNetworkSelection(resolved: ResolvedNetworkSelection): NetworkSelection {
-  if (resolved.kind === 'sede') return resolved
+  if (resolved.kind === 'none' || resolved.kind === 'sede') return resolved
   if (resolved.kind === 'panel') return { kind: 'panel', panelId: resolved.panel.id }
   return { kind: 'point', panelId: resolved.panel.id, pointKey: resolved.point.key }
 }

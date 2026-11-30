@@ -1,126 +1,151 @@
 /**
- * Geometría del diagrama unifilar del Mapa de Red.
+ * Geometría del diagrama del Mapa de Red, de arriba hacia abajo:
  *
- * Columnas fijas (px): barra de la sede a la izquierda, tarjetas de tablero y
- * filas de puntos de medición a la derecha. Las alturas se calculan a partir de
- * la cantidad de filas de cada tablero, así los nodos HTML y los conductores SVG
- * comparten las mismas coordenadas sin medir el DOM.
+ *                  [ Sede ]
+ *                     │                 ← tronco
+ *     ●───────────────┴───────────────●  ← barra principal
+ *     │               │               │  ← alimentadores
+ *  [Tablero]      [Tablero]      [Tablero]
+ *   ├─ punto       ├─ punto       ├─ punto   ← cada punto cuelga de la barra
+ *   └─ punto       └─ punto       └─ punto     de su tablero
+ *
+ * Horizontal: una columna por tablero, todas del mismo ancho y en % del
+ * diagrama, así llena el espacio disponible (con o sin el panel de detalle)
+ * sin medir el DOM. Vertical: px fijos calculados con la cantidad de filas de
+ * cada columna; los nodos HTML y los conductores SVG comparten esas coordenadas.
  */
 export interface NetworkLayoutConfig {
-  sourceHeight: number
-  busX: number
-  panelX: number
-  panelWidth: number
+  sedeWidth: number
+  sedeHeight: number
+  /** De la base de la sede a la barra principal. */
+  trunkLength: number
+  /** De la barra principal al borde superior de los tableros. */
+  feederLength: number
   panelHeight: number
-  subBusOffset: number
-  pointX: number
-  pointMinWidth: number
+  /** Margen a cada lado dentro de la columna: entre dos tableros queda el doble. */
+  columnPadding: number
+  /** Por debajo de este ancho por columna el diagrama se desplaza en horizontal. */
+  minColumnWidth: number
+  /** Con pocos tableros las columnas no crecen más que esto (el diagrama se centra). */
+  maxColumnWidth: number
+  /** Barra de los puntos: distancia desde el borde izquierdo del tablero. */
+  spineOffset: number
+  /** Los puntos empiezan a esta distancia del borde izquierdo del tablero. */
+  pointIndent: number
+  /** Entre la base del tablero y su primer punto. */
+  firstRowGap: number
   rowHeight: number
   rowGap: number
-  firstBlockGap: number
-  blockGap: number
   bottomPadding: number
 }
 
 export const NETWORK_LAYOUT: NetworkLayoutConfig = {
-  sourceHeight: 84,
-  // Centro del ícono de la tarjeta de sede: la barra "sale" de él.
-  busX: 36,
-  panelX: 68,
-  panelWidth: 244,
+  sedeWidth: 340,
+  sedeHeight: 84,
+  trunkLength: 28,
+  feederLength: 28,
   panelHeight: 108,
-  subBusOffset: 28,
-  pointX: 368,
-  pointMinWidth: 264,
-  rowHeight: 50,
+  columnPadding: 8,
+  minColumnWidth: 208,
+  maxColumnWidth: 380,
+  spineOffset: 14,
+  pointIndent: 30,
+  firstRowGap: 14,
+  rowHeight: 54,
   rowGap: 8,
-  firstBlockGap: 36,
-  blockGap: 28,
   bottomPadding: 8,
 }
 
 export interface NetworkRowLayout {
+  /** Relativos al borde superior de la columna (el borde superior del tablero). */
   top: number
   centerY: number
 }
 
-export interface NetworkPanelLayout {
+export interface NetworkColumnLayout {
   key: string
-  blockTop: number
-  blockHeight: number
-  top: number
-  centerY: number
+  /** Borde izquierdo, ancho y centro de la columna, en % del ancho del diagrama. */
+  leftPct: number
+  widthPct: number
+  centerPct: number
+  /** Alto de la columna: el tablero y sus filas. */
+  height: number
   rows: NetworkRowLayout[]
 }
 
 export interface NetworkLayout {
-  panels: NetworkPanelLayout[]
+  columns: NetworkColumnLayout[]
   height: number
   minWidth: number
-  busTop: number
-  busBottom: number
+  maxWidth: number
+  /** y de la barra principal. */
+  busY: number
+  /** y del borde superior de los tableros (donde empiezan las columnas). */
+  panelTop: number
+  /** Extremos de la barra principal: centros de la primera y la última columna, en %. */
+  busStartPct: number
+  busEndPct: number
 }
 
 export function layoutNetworkMap(
   panels: Array<{ key: string; rowCount: number }>,
   L: NetworkLayoutConfig = NETWORK_LAYOUT
 ): NetworkLayout {
-  let cursor = L.sourceHeight + L.firstBlockGap
+  const count = Math.max(1, panels.length)
+  const widthPct = 100 / count
+  const busY = L.sedeHeight + L.trunkLength
+  const panelTop = busY + L.feederLength
+  const firstRowTop = L.panelHeight + L.firstRowGap
 
-  const out = panels.map(({ key, rowCount }) => {
-    const rows = Math.max(1, rowCount)
-    const rowsHeight = rows * L.rowHeight + (rows - 1) * L.rowGap
-    const blockHeight = Math.max(L.panelHeight, rowsHeight)
-    const blockTop = cursor
-    // Tablero alineado arriba de su bloque; si tiene pocas filas, se centran junto a él.
-    const rowsTop = rowsHeight < L.panelHeight ? blockTop + (L.panelHeight - rowsHeight) / 2 : blockTop
-    const rowLayouts = Array.from({ length: rows }, (_, index) => {
-      const top = rowsTop + index * (L.rowHeight + L.rowGap)
+  const columns = panels.map(({ key, rowCount }, index): NetworkColumnLayout => {
+    const rows = Array.from({ length: Math.max(0, rowCount) }, (_, j) => {
+      const top = firstRowTop + j * (L.rowHeight + L.rowGap)
       return { top, centerY: top + L.rowHeight / 2 }
     })
-    cursor = blockTop + blockHeight + L.blockGap
+    const last = rows[rows.length - 1]
     return {
       key,
-      blockTop,
-      blockHeight,
-      top: blockTop,
-      centerY: blockTop + L.panelHeight / 2,
-      rows: rowLayouts,
+      leftPct: index * widthPct,
+      widthPct,
+      centerPct: (index + 0.5) * widthPct,
+      height: last ? last.top + L.rowHeight : L.panelHeight,
+      rows,
     }
   })
 
-  const last = out[out.length - 1]
+  const tallest = columns.reduce((max, column) => Math.max(max, column.height), L.panelHeight)
   return {
-    panels: out,
-    height: last ? last.blockTop + last.blockHeight + L.bottomPadding : L.sourceHeight + L.bottomPadding,
-    minWidth: L.pointX + L.pointMinWidth,
-    busTop: L.sourceHeight,
-    busBottom: last ? last.centerY : L.sourceHeight,
+    columns,
+    height: panelTop + tallest + L.bottomPadding,
+    minWidth: Math.max(count * L.minColumnWidth, L.sedeWidth),
+    maxWidth: Math.max(count * L.maxColumnWidth, L.sedeWidth),
+    busY,
+    panelTop,
+    busStartPct: columns[0]?.centerPct ?? 50,
+    busEndPct: columns[columns.length - 1]?.centerPct ?? 50,
   }
 }
 
-/** Derivación desde la barra de la sede hacia un tablero. */
-export function feederPath(centerY: number, L: NetworkLayoutConfig = NETWORK_LAYOUT): string {
-  return `M ${L.busX} ${centerY} H ${L.panelX}`
+/** x de la barra de los puntos dentro de su columna (px). */
+export function spineX(L: NetworkLayoutConfig = NETWORK_LAYOUT): number {
+  return L.columnPadding + L.spineOffset
 }
 
-/** Circuito ortogonal tablero → punto, con esquinas redondeadas sobre la sub-barra. */
-export function branchPath(fromY: number, toY: number, L: NetworkLayoutConfig = NETWORK_LAYOUT): string {
-  const x0 = L.panelX + L.panelWidth
-  const xs = x0 + L.subBusOffset
-  const x1 = L.pointX
-  const dy = toY - fromY
-  if (Math.abs(dy) < 1) return `M ${x0} ${fromY} H ${x1}`
-  const dir = dy > 0 ? 1 : -1
-  const r = Math.min(10, Math.abs(dy) / 2)
-  return [
-    `M ${x0} ${fromY}`,
-    `H ${xs - r}`,
-    `Q ${xs} ${fromY} ${xs} ${fromY + dir * r}`,
-    `V ${toY - dir * r}`,
-    `Q ${xs} ${toY} ${xs + r} ${toY}`,
-    `H ${x1}`,
-  ].join(' ')
+/** x del borde izquierdo de los puntos dentro de su columna (px). */
+export function pointsLeft(L: NetworkLayoutConfig = NETWORK_LAYOUT): number {
+  return L.columnPadding + L.pointIndent
+}
+
+/**
+ * Circuito tablero → punto, en coordenadas de la columna: baja por la barra de
+ * los puntos desde la base del tablero y entra al punto con una esquina redondeada.
+ */
+export function branchPath(toY: number, L: NetworkLayoutConfig = NETWORK_LAYOUT): string {
+  const x0 = spineX(L)
+  const x1 = pointsLeft(L)
+  const y0 = L.panelHeight
+  const r = Math.max(0, Math.min(8, (toY - y0) / 2, x1 - x0))
+  return `M ${x0} ${y0} V ${toY - r} Q ${x0} ${toY} ${x0 + r} ${toY} H ${x1}`
 }
 
 /** Grosor del conductor según la fracción de energía que transporta (escala raíz para que lo pequeño se vea). */

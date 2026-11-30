@@ -426,7 +426,8 @@
   }
 }
 
-/* Panel de detalle (lecturas, curva, eventos, días, comparación) sobre el mapa */
+/* Paneles sobre el mapa: el detalle de lo elegido (entra al hacer clic) y el detalle
+   a pedido (lecturas, curva, eventos, días, comparación) */
 @keyframes network-drawer-in {
   from {
     opacity: 0;

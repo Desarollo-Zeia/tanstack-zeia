@@ -190,6 +190,61 @@ export function PointList({ points, maxKwh, showPanel, onSelect }: PointListProp
   )
 }
 
+interface ToolbarOption<T extends string> {
+  value: T
+  label: string
+  icon?: LucideIcon
+  title?: string
+  disabled?: boolean
+  /** Opción secundaria (p. ej. una sede inactiva): se ve más tenue mientras no esté elegida. */
+  muted?: boolean
+}
+
+/**
+ * Selector segmentado de la barra del mapa. Discreto a propósito: fondo gris y
+ * la opción elegida en blanco, sin rellenos de color, para que lo que resalte sea el mapa.
+ */
+export function ToolbarSegmented<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string
+  options: ReadonlyArray<ToolbarOption<T>>
+  value: T | null
+  onChange: (value: T) => void
+}) {
+  return (
+    <div role="group" aria-label={label} className="flex h-8 w-fit items-center gap-0.5 rounded-lg bg-black/[0.05] p-0.5">
+      {options.map((option) => {
+        const isActive = option.value === value
+        const Icon = option.icon
+        return (
+          <button
+            key={option.value}
+            type="button"
+            aria-pressed={isActive}
+            disabled={option.disabled}
+            title={option.title}
+            onClick={() => onChange(option.value)}
+            className={cn(
+              'inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-[13px] font-medium transition-colors',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
+              'disabled:cursor-not-allowed disabled:opacity-40',
+              isActive ? 'bg-white text-foreground shadow-soft' : 'text-text-secondary enabled:hover:text-foreground',
+              option.muted && !isActive && 'opacity-60'
+            )}
+          >
+            {Icon && <Icon className={cn('h-3.5 w-3.5 shrink-0', isActive && 'text-primary')} aria-hidden="true" />}
+            {option.label}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 export function PhotoModal({ url, onClose }: { url: string; onClose: () => void }) {
   return (
     <div

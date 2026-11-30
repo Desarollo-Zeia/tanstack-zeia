@@ -47,14 +47,14 @@ export function NetworkCompareToggle({ active, onToggle }: { active: boolean; on
       aria-pressed={active}
       title={active ? 'Salir del modo comparar' : 'Elige varios puntos del mapa para compararlos'}
       className={cn(
-        'inline-flex items-center gap-2 rounded-lg border px-3.5 py-2.5 text-sm font-semibold transition-colors',
+        'inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-[13px] font-medium transition-colors',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
         active
-          ? 'border-primary bg-primary text-white shadow-soft hover:bg-primary-hover'
-          : 'border-border bg-card text-text-secondary hover:border-primary/50 hover:text-primary'
+          ? 'bg-primary-light text-primary ring-1 ring-inset ring-primary/30'
+          : 'bg-black/[0.05] text-text-secondary hover:bg-black/[0.08] hover:text-foreground'
       )}
     >
-      <GitCompareArrows className="h-4 w-4" aria-hidden="true" />
+      <GitCompareArrows className="h-3.5 w-3.5" aria-hidden="true" />
       Comparar puntos
     </button>
   )

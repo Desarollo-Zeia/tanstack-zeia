@@ -1,6 +1,6 @@
 import { Banknote, Gauge, Scale, Zap, type LucideIcon } from 'lucide-react'
-import { cn } from '@/lib/utils'
 import { NETWORK_LAYER_OPTIONS, TONE_COLORS, type NetworkLayer } from '../lib/network-layers'
+import { ToolbarSegmented } from './network-map-ui'
 
 const LAYER_ICONS: Record<NetworkLayer, LucideIcon> = {
   consumo: Zap,
@@ -16,42 +16,25 @@ const LAYER_HINTS: Record<NetworkLayer, string> = {
   desbalance: 'Dónde se reparte mal la carga entre fases',
 }
 
+const LAYER_SWITCH_OPTIONS = NETWORK_LAYER_OPTIONS.map((option) => ({
+  value: option.value,
+  label: option.label,
+  icon: LAYER_ICONS[option.value],
+  title: LAYER_HINTS[option.value],
+}))
+
 export function NetworkLayerSwitch({ layer, onChange }: { layer: NetworkLayer; onChange: (layer: NetworkLayer) => void }) {
-  return (
-    <div className="flex w-fit items-center gap-1 rounded-lg border border-border bg-card p-1" role="group" aria-label="Capa del mapa">
-      {NETWORK_LAYER_OPTIONS.map((option) => {
-        const Icon = LAYER_ICONS[option.value]
-        const isActive = layer === option.value
-        return (
-          <button
-            key={option.value}
-            type="button"
-            aria-pressed={isActive}
-            title={LAYER_HINTS[option.value]}
-            onClick={() => onChange(option.value)}
-            className={cn(
-              'flex items-center gap-2 rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
-              isActive ? 'bg-primary text-white shadow-soft' : 'text-text-secondary hover:bg-secondary hover:text-primary'
-            )}
-          >
-            <Icon className="h-4 w-4" />
-            {option.label}
-          </button>
-        )
-      })}
-    </div>
-  )
+  return <ToolbarSegmented label="Capa del mapa" options={LAYER_SWITCH_OPTIONS} value={layer} onChange={onChange} />
 }
 
-function LineSample({ color, widths = [2, 5], dashed = false }: { color: string; widths?: number[]; dashed?: boolean }) {
+function LineSample({ color, widths = [1.5, 4], dashed = false }: { color: string; widths?: number[]; dashed?: boolean }) {
   return (
-    <svg width="34" height="12" aria-hidden="true">
+    <svg width="24" height="10" aria-hidden="true">
       {dashed ? (
-        <line x1="2" y1="6" x2="32" y2="6" stroke={color} strokeWidth="2" strokeDasharray="3 4" />
+        <line x1="1" y1="5" x2="23" y2="5" stroke={color} strokeWidth="1.5" strokeDasharray="3 3" />
       ) : (
         widths.map((w, i) => (
-          <line key={w} x1="2" y1={widths.length === 1 ? 6 : 3 + i * 6} x2="32" y2={widths.length === 1 ? 6 : 3 + i * 6} stroke={color} strokeWidth={w} strokeLinecap="round" />
+          <line key={w} x1="1" y1={widths.length === 1 ? 5 : 2.5 + i * 5} x2="23" y2={widths.length === 1 ? 5 : 2.5 + i * 5} stroke={color} strokeWidth={w} strokeLinecap="round" />
         ))
       )}
     </svg>
@@ -59,9 +42,10 @@ function LineSample({ color, widths = [2, 5], dashed = false }: { color: string;
 }
 
 function Dot({ color }: { color: string }) {
-  return <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: color }} aria-hidden="true" />
+  return <span className="h-2 w-2 rounded-full" style={{ backgroundColor: color }} aria-hidden="true" />
 }
 
+/** Leyenda de la capa: va al pie del mapa, en gris y pequeña, para no competir con él. */
 export function NetworkLayerLegend({ layer }: { layer: NetworkLayer }) {
   const items =
     layer === 'potencia'
@@ -91,9 +75,9 @@ export function NetworkLayerLegend({ layer }: { layer: NetworkLayer }) {
             ]
 
   return (
-    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-text-secondary">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-text-muted">
       {items.map((item) => (
-        <span key={item.label} className={cn('inline-flex items-center gap-2', item.sample == null && 'text-text-muted')}>
+        <span key={item.label} className="inline-flex items-center gap-1.5">
           {item.sample}
           {item.label}
         </span>

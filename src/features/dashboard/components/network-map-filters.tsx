@@ -4,9 +4,16 @@ import { DateRangePicker } from '@/components/ui/date-range-picker'
 import { cn } from '@/lib/utils'
 import { NETWORK_PERIOD_OPTIONS, type NetworkPeriod } from '../lib/network-map'
 import type { Headquarter } from '../types'
+import { ToolbarSegmented } from './network-map-ui'
 
-/** Con pocas sedes se muestran como botones (un clic); con muchas, como selector. */
+/**
+ * Con pocas sedes se muestran como botones (un clic); con muchas, como selector.
+ * Con una sola no hay nada que elegir: su nombre ya está en el mapa.
+ */
 const MAX_SEDE_PILLS = 6
+
+/** Mismo alto y fondo gris que los selectores segmentados de la barra. */
+const QUIET_TRIGGER = 'h-8 border-transparent bg-black/[0.05] text-[13px] hover:border-transparent hover:bg-black/[0.08]'
 
 interface NetworkMapFiltersProps {
   headquarters: Headquarter[]
@@ -37,92 +44,50 @@ export function NetworkMapFilters({
   onCustomRange,
 }: NetworkMapFiltersProps) {
   return (
-    <div className="flex flex-wrap items-end gap-4">
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <span className="label-executive" style={{ color: '#88939b' }}>
-          Sede
-        </span>
-        {isLoading ? (
-          <div className="flex gap-2">
-            <div className="h-[38px] w-28 animate-pulse rounded-full border border-border bg-card" />
-            <div className="h-[38px] w-24 animate-pulse rounded-full border border-border bg-card" />
-          </div>
-        ) : headquarters.length <= MAX_SEDE_PILLS ? (
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Sede">
-            {headquarters.map((hq) => {
-              const isActive = hq.id === sedeId
-              return (
-                <button
-                  key={hq.id}
-                  type="button"
-                  aria-pressed={isActive}
-                  onClick={() => onSedeChange(hq.id)}
-                  className={cn(
-                    'inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium transition-colors',
-                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
-                    isActive
-                      ? 'border-primary bg-primary text-white shadow-soft'
-                      : 'border-border bg-card text-text-secondary hover:border-primary/40 hover:text-primary',
-                    !hq.is_active && !isActive && 'opacity-60'
-                  )}
-                >
-                  <Building2 className="h-4 w-4" />
-                  {hq.name}
-                </button>
-              )
-            })}
-          </div>
-        ) : (
-          <ZeiaSelect
-            className="min-w-[220px]"
-            options={headquarters.map((hq) => ({ value: String(hq.id), label: hq.name }))}
-            value={sedeId ? String(sedeId) : ''}
-            onChange={(value) => onSedeChange(Number(value))}
-            placeholder="Seleccionar sede"
-            icon={Building2}
-          />
-        )}
-      </div>
+    <div className="flex flex-wrap items-center gap-2">
+      {isLoading ? (
+        <div className="h-8 w-28 animate-pulse rounded-lg bg-black/[0.05]" />
+      ) : headquarters.length <= 1 ? null : headquarters.length <= MAX_SEDE_PILLS ? (
+        <ToolbarSegmented
+          label="Sede"
+          options={headquarters.map((hq) => ({ value: String(hq.id), label: hq.name, icon: Building2, muted: !hq.is_active }))}
+          value={sedeId != null ? String(sedeId) : null}
+          onChange={(value) => onSedeChange(Number(value))}
+        />
+      ) : (
+        <ZeiaSelect
+          className="min-w-[200px]"
+          triggerClassName={cn(QUIET_TRIGGER, 'gap-2 py-0 pl-3 pr-9')}
+          options={headquarters.map((hq) => ({ value: String(hq.id), label: hq.name }))}
+          value={sedeId ? String(sedeId) : ''}
+          onChange={(value) => onSedeChange(Number(value))}
+          placeholder="Seleccionar sede"
+          icon={Building2}
+        />
+      )}
 
-      <div className="flex flex-col gap-1.5">
-        <span className="label-executive" style={{ color: '#88939b' }}>
-          Período
-        </span>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex w-fit items-center gap-1 rounded-lg border border-border bg-card p-1" role="group" aria-label="Período">
-            {NETWORK_PERIOD_OPTIONS.map((option) => {
-              const isCycle = option.value === 'ciclo'
-              const disabled = isCycle && !cycleAvailable
-              return (
-                <button
-                  key={option.value}
-                  type="button"
-                  aria-pressed={periodo === option.value}
-                  disabled={disabled}
-                  title={isCycle ? (disabled ? 'Esta sede no tiene un ciclo de facturación vigente' : (cycleTitle ?? undefined)) : undefined}
-                  onClick={() => onPeriodoChange(option.value)}
-                  className={cn(
-                    'rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors',
-                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
-                    'disabled:cursor-not-allowed disabled:opacity-40',
-                    periodo === option.value
-                      ? 'bg-primary text-white shadow-soft'
-                      : 'text-text-secondary enabled:hover:bg-secondary enabled:hover:text-primary'
-                  )}
-                >
-                  {option.label}
-                </button>
-              )
-            })}
-          </div>
-          <div className={cn('rounded-lg', periodo === 'custom' && 'ring-2 ring-primary/50')}>
-            <DateRangePicker
-              value={{ startDate: customStart, endDate: customEnd }}
-              onChange={(range) => onCustomRange(range.startDate, range.endDate)}
-              placeholder="Personalizado"
-            />
-          </div>
-        </div>
+      <ToolbarSegmented
+        label="Período"
+        options={NETWORK_PERIOD_OPTIONS.map((option) => {
+          const isCycle = option.value === 'ciclo'
+          const disabled = isCycle && !cycleAvailable
+          return {
+            value: option.value,
+            label: option.label,
+            disabled,
+            title: isCycle ? (disabled ? 'Esta sede no tiene un ciclo de facturación vigente' : (cycleTitle ?? undefined)) : undefined,
+          }
+        })}
+        value={periodo === 'custom' ? null : periodo}
+        onChange={onPeriodoChange}
+      />
+      <div className={cn('rounded-lg', periodo === 'custom' && 'ring-1 ring-primary/50')}>
+        <DateRangePicker
+          value={{ startDate: customStart, endDate: customEnd }}
+          onChange={(range) => onCustomRange(range.startDate, range.endDate)}
+          placeholder="Personalizado"
+          triggerClassName={cn(QUIET_TRIGGER, 'gap-1.5 px-2.5 py-0')}
+        />
       </div>
     </div>
   )
