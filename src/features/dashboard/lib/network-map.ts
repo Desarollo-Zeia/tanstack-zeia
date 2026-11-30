@@ -350,6 +350,58 @@ export function findPointById(model: NetworkMapModel, pointId: number): NetworkP
   return null
 }
 
+// ─── Cobertura de la medición ───────────────────────────────────────────────
+
+export interface MeteringCoverage {
+  /** kWh que pasan por puntos medidos. */
+  measuredKwh: number
+  /** kWh del medidor general que no pasan por ningún punto medido. */
+  unmeasuredKwh: number
+  /** 0–100 */
+  measuredPct: number
+  measuredCount: number
+  /** Los circuitos suman más que el medidor general (2 % de tolerancia): revisar la medición. */
+  overMeasured: boolean
+}
+
+function coverageOf(totalKwh: number, measuredKwh: number, measuredCount: number): MeteringCoverage {
+  return {
+    measuredKwh,
+    unmeasuredKwh: Math.max(0, totalKwh - measuredKwh),
+    measuredPct: totalKwh > 0 ? Math.min(100, (measuredKwh / totalKwh) * 100) : 0,
+    measuredCount,
+    overMeasured: totalKwh > 0 && measuredKwh > totalKwh * 1.02,
+  }
+}
+
+/** Cuánto de lo que entra al tablero (medidor general) se ve en sus puntos medidos. */
+export function panelCoverage(panel: NetworkPanelNode): MeteringCoverage {
+  const measured = panel.points.filter((p) => !p.isOtherLoads)
+  return coverageOf(
+    panel.kwh,
+    measured.reduce((sum, p) => sum + p.kwh, 0),
+    measured.length
+  )
+}
+
+/** Lo mismo para toda la sede (suma de los medidores generales). */
+export function sedeCoverage(model: NetworkMapModel): MeteringCoverage {
+  const measured = model.panels.flatMap((panel) => panel.points.filter((p) => !p.isOtherLoads))
+  return coverageOf(
+    model.totalKwh,
+    measured.reduce((sum, p) => sum + p.kwh, 0),
+    measured.length
+  )
+}
+
+/** Puesto del punto por consumo dentro de su tablero (1 = el que más consume). */
+export function pointRankInPanel(panel: NetworkPanelNode, point: NetworkPointNode): { rank: number; of: number } | null {
+  if (point.isOtherLoads) return null
+  const ranked = panel.points.filter((p) => !p.isOtherLoads).sort((a, b) => b.kwh - a.kwh)
+  const index = ranked.findIndex((p) => p.key === point.key)
+  return index >= 0 ? { rank: index + 1, of: ranked.length } : null
+}
+
 // ─── Selección (vive en la URL: ?tablero=&punto=) ───────────────────────────
 
 export type NetworkSelection =

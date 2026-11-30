@@ -7,24 +7,32 @@ import {
   type NetworkPanelNode,
   type NetworkPointNode,
 } from './network-map'
+import {
+  allocateEnergyCost,
+  formatCostLine,
+  formatMoneyCompact,
+  formatPricePerKwh,
+  type CurrencyCost,
+} from './network-cost'
 import { formatPowerMoment, type PowerAnalysis, type PowerMoment } from './network-power'
 import type { UnbalanceRank } from './network-unbalance'
 
 /**
- * Capas del mapa: el mismo diagrama muestra consumo, potencia o desbalance.
+ * Capas del mapa: el mismo diagrama muestra consumo, costo, potencia o desbalance.
  * Cada capa traduce sus datos a lo que dibuja cada nodo (cifra, color, grosor).
  */
 
-export type NetworkLayer = 'consumo' | 'potencia' | 'desbalance'
+export type NetworkLayer = 'consumo' | 'costo' | 'potencia' | 'desbalance'
 
 export const NETWORK_LAYER_OPTIONS: ReadonlyArray<{ value: NetworkLayer; label: string }> = [
   { value: 'consumo', label: 'Consumo' },
+  { value: 'costo', label: 'Costo' },
   { value: 'potencia', label: 'Potencia' },
   { value: 'desbalance', label: 'Desbalance' },
 ]
 
 export function isNetworkLayer(value: unknown): value is NetworkLayer {
-  return value === 'consumo' || value === 'potencia' || value === 'desbalance'
+  return value === 'consumo' || value === 'costo' || value === 'potencia' || value === 'desbalance'
 }
 
 export type NodeTone = 'flow' | 'peak' | 'warning' | 'idle'
@@ -72,6 +80,8 @@ export interface NetworkLayerView {
 export interface LayerInputs {
   power: { analysis: PowerAnalysis | null; isLoading: boolean; isError: boolean }
   unbalance: { ranks: UnbalanceRank[]; isLoading: boolean; isError: boolean }
+  /** Cargos de energía de la sede por moneda (vacío si no tiene tarifa). */
+  cost: { sede: CurrencyCost[]; isLoading: boolean; isError: boolean }
   devicesById: ReadonlyMap<number, DeviceMeasurementPoint>
   /** El período es de un solo día (las horas se muestran sin fecha). */
   singleDay: boolean
@@ -315,8 +325,105 @@ function buildUnbalance(model: NetworkMapModel, inputs: LayerInputs): Omit<Netwo
   }
 }
 
+// ─── Costo ──────────────────────────────────────────────────────────────────
+
+/**
+ * La plata sobre el mismo mapa: lo que le toca a cada elemento de los cargos de
+ * energía (sus kWh por el precio medio del kWh de la sede). La moneda con más
+ * importe va como cifra; las demás, al lado (nunca se suman entre monedas).
+ */
+function buildCost(model: NetworkMapModel, inputs: LayerInputs): Omit<NetworkLayerView, 'layer'> {
+  const { sede: sedeCost, isLoading, isError } = inputs.cost
+  const panels = new Map<number, NodeView>()
+  const points = new Map<string, NodeView>()
+  const waiting = isLoading || !model.isComplete
+  const noTariff = !isLoading && !isError && sedeCost.length === 0
+  const emptyText = waiting ? 'Cargando…' : noTariff ? 'Sin tarifa configurada' : 'Sin datos de costo'
+
+  const describe = (kwh: number) => {
+    const costs = allocateEnergyCost(kwh, model.totalKwh, sedeCost)
+    const [main, ...others] = costs
+    return {
+      value: main ? formatMoneyCompact(main.amount, main.currency) : null,
+      others: others.length > 0 ? `+ ${formatCostLine(others)}` : null,
+      line: formatCostLine(costs),
+    }
+  }
+
+  for (const panel of model.panels) {
+    if (panel.status === 'loading') {
+      panels.set(panel.id, NO_DATA('Cargando…', 'cargando costo'))
+    } else if (panel.status === 'error') {
+      panels.set(panel.id, { ...NO_DATA('Sin datos para este período'), secondaryTone: 'warning', tone: 'warning' })
+    } else if (sedeCost.length === 0) {
+      panels.set(panel.id, NO_DATA(emptyText))
+    } else {
+      const cost = describe(panel.kwh)
+      const spending = panel.kwh > 0
+      panels.set(panel.id, {
+        value: cost.value,
+        unit: '',
+        secondary: cost.others ?? formatShare(panel.shareOfSede),
+        secondaryTone: 'muted',
+        share: clamp01(panel.shareOfSede / 100),
+        tone: panel.isPeak ? 'peak' : spending ? 'flow' : 'idle',
+        dashed: !spending,
+        badge: panel.isPeak ? 'Mayor costo' : null,
+        aria: `${cost.line} en energía, ${formatShare(panel.shareOfSede)} de la sede`,
+      })
+    }
+
+    for (const point of panel.points) {
+      if (panel.status !== 'ready' || sedeCost.length === 0) {
+        points.set(point.key, NO_DATA(panel.status === 'ready' ? emptyText : 'Cargando…'))
+        continue
+      }
+      const cost = describe(point.kwh)
+      const spending = point.isActive && point.kwh > 0
+      points.set(point.key, {
+        value: cost.value,
+        unit: '',
+        secondary: cost.others ?? formatShare(point.shareOfPanel),
+        secondaryTone: 'muted',
+        share: clamp01(point.shareOfPanel / 100),
+        tone: !spending ? 'idle' : point.isPeak ? 'peak' : 'flow',
+        dashed: !spending || point.isOtherLoads,
+        badge: null,
+        aria: `${cost.line} en energía, ${formatShare(point.shareOfPanel)} del tablero`,
+      })
+    }
+  }
+
+  const [main, ...others] = sedeCost
+  const price = main ? formatPricePerKwh(main) : null
+  return {
+    isLoading: waiting,
+    error: isError ? 'No se pudo calcular el costo de la sede' : null,
+    sede: {
+      value: main && model.isComplete ? formatMoneyCompact(main.amount, main.currency) : null,
+      unit: main ? 'energía' : '',
+      caption: main
+        ? [others.length > 0 ? `+ ${formatCostLine(others)}` : null, price ? `≈ ${price}` : null].filter(Boolean).join(' · ') ||
+          'Cargos de energía'
+        : waiting
+          ? null
+          : emptyText,
+      badge: null,
+    },
+    panels,
+    points,
+    showHiddenTotals: false,
+  }
+}
+
 export function buildLayerView(layer: NetworkLayer, model: NetworkMapModel, inputs: LayerInputs): NetworkLayerView {
   const view =
-    layer === 'potencia' ? buildPower(model, inputs) : layer === 'desbalance' ? buildUnbalance(model, inputs) : buildConsumption(model)
+    layer === 'potencia'
+      ? buildPower(model, inputs)
+      : layer === 'desbalance'
+        ? buildUnbalance(model, inputs)
+        : layer === 'costo'
+          ? buildCost(model, inputs)
+          : buildConsumption(model)
   return { layer, ...view }
 }

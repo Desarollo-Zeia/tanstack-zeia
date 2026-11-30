@@ -1,15 +1,17 @@
-import { Gauge, Scale, Zap, type LucideIcon } from 'lucide-react'
+import { Banknote, Gauge, Scale, Zap, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { NETWORK_LAYER_OPTIONS, TONE_COLORS, type NetworkLayer } from '../lib/network-layers'
 
 const LAYER_ICONS: Record<NetworkLayer, LucideIcon> = {
   consumo: Zap,
+  costo: Banknote,
   potencia: Gauge,
   desbalance: Scale,
 }
 
 const LAYER_HINTS: Record<NetworkLayer, string> = {
   consumo: 'Cuánta energía pasa por cada elemento',
+  costo: 'Cuánto cuesta la energía de cada elemento (estimado con la tarifa de la sede)',
   potencia: 'El pico de demanda de cada elemento',
   desbalance: 'Dónde se reparte mal la carga entre fases',
 }
@@ -75,16 +77,23 @@ export function NetworkLayerLegend({ layer }: { layer: NetworkLayer }) {
             { sample: <Dot color={TONE_COLORS.warning} />, label: 'Entre los 3 con más desbalance' },
             { sample: <LineSample color={TONE_COLORS.idle} dashed />, label: 'Fuera del top 3: selecciona el punto para ver el suyo' },
           ]
-        : [
-            { sample: <LineSample color={TONE_COLORS.flow} />, label: 'Más grosor, más energía' },
-            { sample: <Dot color={TONE_COLORS.peak} />, label: 'Mayor consumo' },
-            { sample: <LineSample color={TONE_COLORS.idle} dashed />, label: 'Sin consumo o sin datos' },
-          ]
+        : layer === 'costo'
+          ? [
+              { sample: <LineSample color={TONE_COLORS.flow} />, label: 'Más grosor, más plata' },
+              { sample: <Dot color={TONE_COLORS.peak} />, label: 'Mayor costo' },
+              { sample: <LineSample color={TONE_COLORS.idle} dashed />, label: 'Sin consumo o sin tarifa' },
+              { sample: null, label: 'Estimado: sus kWh × el precio medio de la energía de la sede' },
+            ]
+          : [
+              { sample: <LineSample color={TONE_COLORS.flow} />, label: 'Más grosor, más energía' },
+              { sample: <Dot color={TONE_COLORS.peak} />, label: 'Mayor consumo' },
+              { sample: <LineSample color={TONE_COLORS.idle} dashed />, label: 'Sin consumo o sin datos' },
+            ]
 
   return (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-text-secondary">
       {items.map((item) => (
-        <span key={item.label} className="inline-flex items-center gap-2">
+        <span key={item.label} className={cn('inline-flex items-center gap-2', item.sample == null && 'text-text-muted')}>
           {item.sample}
           {item.label}
         </span>

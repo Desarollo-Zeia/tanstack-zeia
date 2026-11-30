@@ -18,12 +18,18 @@ import { ModulesMenu } from '@/features/dashboard/components/modules-menu'
 import { ErrorNote } from '@/features/dashboard/components/network-map-ui'
 import { useMapaFilters } from '@/features/dashboard/hooks/use-mapa-filters'
 import { useNetworkMap } from '@/features/dashboard/hooks/use-network-map'
-import { useNetworkDevices, useNetworkPower, useNetworkUnbalance } from '@/features/dashboard/hooks/use-network-insights'
+import {
+  useNetworkDevices,
+  useNetworkEnergyCost,
+  useNetworkPower,
+  useNetworkUnbalance,
+} from '@/features/dashboard/hooks/use-network-insights'
 import {
   COMPARE_COLORS,
   MAX_COMPARE_POINTS,
   findPointById,
   resolveNetworkSelection,
+  toDateKey,
   toNetworkSelection,
   type NetworkPointNode,
 } from '@/features/dashboard/lib/network-map'
@@ -35,10 +41,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 export function MapaPage() {
   const filters = useMapaFilters()
   const { sedeId, currentHeadquarter, range, periodStatus, layer, selection, compareIds, today } = filters
+  const todayKey = toDateKey(today)
 
-  const { model } = useNetworkMap(sedeId, range)
-  const power = useNetworkPower(sedeId, range, model, currentHeadquarter)
-  const unbalance = useNetworkUnbalance(sedeId, range)
+  // Primero lo que se ve: el diagrama (consumo) y la capa elegida; lo demás espera su turno.
+  const { model } = useNetworkMap(sedeId, range, todayKey)
+  const power = useNetworkPower(sedeId, range, model, currentHeadquarter, todayKey, layer === 'potencia' ? 'high' : 'normal')
+  const unbalance = useNetworkUnbalance(sedeId, range, todayKey, layer === 'desbalance' ? 'high' : 'low')
+  const cost = useNetworkEnergyCost(sedeId, range, todayKey, layer === 'costo' ? 'high' : 'normal')
 
   const resolved = resolveNetworkSelection(selection, model)
   const selectedPanelId = resolved.kind === 'point' ? resolved.panel.id : null
@@ -46,7 +55,7 @@ export function MapaPage() {
   // Umbrales por punto: de todos los tableros en la capa Potencia; si no, solo del punto elegido.
   const devicePanelIds =
     layer === 'potencia' ? model.panels.map((p) => p.id) : selectedPanelId != null ? [selectedPanelId] : []
-  const devicesById = useNetworkDevices(sedeId, devicePanelIds)
+  const devicesById = useNetworkDevices(sedeId, devicePanelIds, layer === 'potencia' ? 'high' : 'normal')
 
   const singleDay = range?.days === 1
   const view = useMemo(
@@ -54,10 +63,25 @@ export function MapaPage() {
       buildLayerView(layer, model, {
         power: { analysis: power.analysis, isLoading: power.isLoading, isError: power.isError },
         unbalance: { ranks: unbalance.ranks, isLoading: unbalance.isLoading, isError: unbalance.isError },
+        cost: { sede: cost.sede, isLoading: cost.isLoading, isError: cost.isError },
         devicesById,
         singleDay,
       }),
-    [layer, model, power.analysis, power.isLoading, power.isError, unbalance.ranks, unbalance.isLoading, unbalance.isError, devicesById, singleDay]
+    [
+      layer,
+      model,
+      power.analysis,
+      power.isLoading,
+      power.isError,
+      unbalance.ranks,
+      unbalance.isLoading,
+      unbalance.isError,
+      cost.sede,
+      cost.isLoading,
+      cost.isError,
+      devicesById,
+      singleDay,
+    ]
   )
 
   const comparePoints = useMemo(
@@ -217,6 +241,7 @@ export function MapaPage() {
           today={today}
           power={power}
           unbalance={unbalance}
+          cost={cost}
           devicesById={devicesById}
           compareIds={compareIds}
           onSelect={filters.setSelection}

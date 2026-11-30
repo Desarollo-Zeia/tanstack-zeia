@@ -1,10 +1,11 @@
 import { useMemo } from 'react'
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { fetchPowerGraph } from '../api/power-graph'
-import { fetchMostThreeUnbalanced } from '../api/most-three-unbalanced'
 import { fetchDeviceMeasurementPointsList } from '../api/measurement-points'
 import type { DeviceMeasurementPoint, DeviceMeasurementPointsListResponse, Headquarter } from '../types'
 import type { NetworkMapModel, NetworkPeriodRange } from '../lib/network-map'
+import { scheduleMapRequest, type RequestPriority } from '../lib/map-request-queue'
+import { loadEnergyCharges, loadSedePower, loadSedeUnbalance } from '../lib/network-data'
+import { summarizeEnergyCost, type CurrencyCost } from '../lib/network-cost'
 import { analyzePower, getPowerGranularity, type PowerAnalysis, type PowerGranularity } from '../lib/network-power'
 import { rankUnbalance, type UnbalanceRank } from '../lib/network-unbalance'
 
@@ -16,21 +17,24 @@ export interface NetworkPowerState {
 }
 
 /**
- * Curva de potencia de la sede (una llamada para todos los puntos). Misma key
- * que el Monitoreo de Potencia, así comparten caché.
+ * Curva de potencia de la sede (una consulta para todos los puntos). Misma key
+ * que el Monitoreo de Potencia, así comparten caché; aquí se arma por partes
+ * (días anteriores guardados en el navegador + hoy).
  */
 export function useNetworkPower(
   sedeId: number | null,
   range: NetworkPeriodRange | null,
   model: NetworkMapModel,
-  headquarter: Headquarter | null
+  headquarter: Headquarter | null,
+  todayKey: string,
+  priority: RequestPriority
 ): NetworkPowerState {
   const granularity = getPowerGranularity(range?.days ?? 1)
   const { data, isLoading, isError } = useQuery({
     queryKey: ['power-graph', sedeId, range?.dateAfter ?? '', range?.dateBefore ?? '', granularity],
-    queryFn: () => {
+    queryFn: ({ signal }) => {
       if (sedeId == null || !range) throw new Error('Missing parameters')
-      return fetchPowerGraph(sedeId, range.dateAfter, range.dateBefore, granularity)
+      return loadSedePower(sedeId, range.dateAfter, range.dateBefore, granularity, { todayKey, priority, signal })
     },
     enabled: sedeId != null && range != null,
     staleTime: 5 * 60 * 1000,
@@ -61,13 +65,18 @@ export interface NetworkUnbalanceState {
   isError: boolean
 }
 
-/** Top 3 de puntos con más desbalance de la sede (una llamada). */
-export function useNetworkUnbalance(sedeId: number | null, range: NetworkPeriodRange | null): NetworkUnbalanceState {
+/** Top 3 de puntos con más desbalance de la sede (una consulta, la más pesada: va al final). */
+export function useNetworkUnbalance(
+  sedeId: number | null,
+  range: NetworkPeriodRange | null,
+  todayKey: string,
+  priority: RequestPriority
+): NetworkUnbalanceState {
   const { data, isLoading, isError } = useQuery({
     queryKey: ['most-three-unbalanced', sedeId, range?.dateAfter ?? '', range?.dateBefore ?? ''],
-    queryFn: () => {
+    queryFn: ({ signal }) => {
       if (sedeId == null || !range) throw new Error('Missing parameters')
-      return fetchMostThreeUnbalanced(sedeId, range.dateAfter, range.dateBefore)
+      return loadSedeUnbalance(sedeId, range.dateAfter, range.dateBefore, { todayKey, priority, signal })
     },
     enabled: sedeId != null && range != null,
     staleTime: 5 * 60 * 1000,
@@ -80,16 +89,20 @@ const selectDeviceLists = (results: Array<{ data?: DeviceMeasurementPointsListRe
   results.map((r) => r.data)
 
 /**
- * Umbrales y topología de los puntos (una llamada por tablero, mismo caché que
+ * Umbrales y topología de los puntos (una consulta por tablero, mismo caché que
  * los otros módulos). Solo se piden los tableros indicados.
  */
-export function useNetworkDevices(sedeId: number | null, panelIds: number[]): ReadonlyMap<number, DeviceMeasurementPoint> {
+export function useNetworkDevices(
+  sedeId: number | null,
+  panelIds: number[],
+  priority: RequestPriority
+): ReadonlyMap<number, DeviceMeasurementPoint> {
   const lists = useQueries({
     queries: panelIds.map((panelId) => ({
       queryKey: ['device-measurement-points-list', sedeId, panelId],
-      queryFn: () => {
+      queryFn: ({ signal }: { signal: AbortSignal }) => {
         if (sedeId == null) throw new Error('Missing sede')
-        return fetchDeviceMeasurementPointsList(sedeId, panelId)
+        return scheduleMapRequest(priority, () => fetchDeviceMeasurementPointsList(sedeId, panelId), signal)
       },
       enabled: sedeId != null,
       staleTime: 10 * 60 * 1000,
@@ -104,4 +117,35 @@ export function useNetworkDevices(sedeId: number | null, panelIds: number[]): Re
     }
     return byId
   }, [lists])
+}
+
+export interface NetworkCostState {
+  /** Cargos de energía de la sede por moneda (vacío si la sede no tiene tarifa). */
+  sede: CurrencyCost[]
+  isLoading: boolean
+  isError: boolean
+}
+
+/**
+ * La plata del período: cargos de energía de `billing-calculate`, armados por
+ * partes como el consumo. Con su precio medio del kWh se estima lo que cuesta
+ * cada tablero y punto (ver `lib/network-cost.ts`).
+ */
+export function useNetworkEnergyCost(
+  sedeId: number | null,
+  range: NetworkPeriodRange | null,
+  todayKey: string,
+  priority: RequestPriority
+): NetworkCostState {
+  const { data, isLoading, isError } = useQuery({
+    queryKey: ['network-energy-charges', sedeId, range?.dateAfter ?? '', range?.dateBefore ?? ''],
+    queryFn: ({ signal }) => {
+      if (sedeId == null || !range) throw new Error('Missing parameters')
+      return loadEnergyCharges(sedeId, range.dateAfter, range.dateBefore, { todayKey, priority, signal })
+    },
+    enabled: sedeId != null && range != null,
+    staleTime: 5 * 60 * 1000,
+  })
+  const sede = useMemo(() => summarizeEnergyCost(data), [data])
+  return { sede, isLoading, isError }
 }

@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { Line } from 'react-chartjs-2'
 import {
   CategoryScale,
@@ -13,7 +12,7 @@ import {
 } from 'chart.js'
 import { Activity } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { fetchReadingsGraphEspecific } from '../api/readings-graph-especific'
+import { usePointDayProfiles } from '../hooks/use-point-day-profiles'
 import { addDays, formatKwh, parseDateKey, toDateKey } from '../lib/network-map'
 import {
   HOUR_LABELS,
@@ -21,7 +20,6 @@ import {
   completeDays,
   formatDayChip,
   getComparisonWindow,
-  parseDayProfiles,
   weekdayName,
   type DayProfile,
 } from '../lib/network-day-profile'
@@ -77,13 +75,14 @@ export function NetworkDayComparisonPanel({ sedeId, panelId, pointId, today }: N
   const presets = useMemo(() => buildPresets(window.todayKey), [window.todayKey])
   const [selected, setSelected] = useState<string[]>(() => presets.find((p) => p.id === 'mismo-dia')?.days ?? [window.todayKey])
 
-  // Una sola consulta de 5 semanas: alimenta el calendario y la gráfica (misma key que "Hoy vs lo habitual").
-  const { data, isLoading, isError } = useQuery({
-    queryKey: ['readings-graph-especific', sedeId, panelId, pointId, window.dateAfter, window.dateBefore],
-    queryFn: () => fetchReadingsGraphEspecific(sedeId, panelId, pointId, window.dateAfter, window.dateBefore),
-    staleTime: 5 * 60 * 1000,
-  })
-  const profiles = useMemo(() => parseDayProfiles(data), [data])
+  // Un pedido por día: primero los días elegidos (la gráfica) y después el resto del calendario.
+  // Los 5 días de «Hoy vs lo habitual» ya están cargados y salen al instante.
+  const days = useMemo(() => window.weeks.flat().filter((key) => key <= window.todayKey), [window])
+  const { profiles, pending, failed } = usePointDayProfiles(sedeId, panelId, pointId, days, window.todayKey, (day) =>
+    selected.includes(day) ? 'normal' : 'low'
+  )
+  const isLoading = selected.some((day) => pending.has(day)) && ![...profiles.keys()].some((day) => selected.includes(day))
+  const isError = failed.size > 0 && failed.size === days.length
 
   // Cuantiles de los días completos (el día en curso no define la escala).
   const thresholds = useMemo(() => {
@@ -215,6 +214,7 @@ export function NetworkDayComparisonPanel({ sedeId, panelId, pointId, today }: N
             {window.weeks.flat().map((key) => {
               const profile = profiles.get(key)
               const isFuture = key > window.todayKey
+              const isPendingDay = !profile && pending.has(key)
               const isToday = key === window.todayKey
               const isSelected = selected.includes(key)
               const level = profile && !isToday ? heatLevel(profile.total, thresholds) : -1
@@ -226,13 +226,16 @@ export function NetworkDayComparisonPanel({ sedeId, panelId, pointId, today }: N
                   type="button"
                   disabled={disabled}
                   aria-pressed={isSelected}
+                  aria-busy={isPendingDay || undefined}
                   onClick={() => toggleDay(key)}
                   title={
                     profile
                       ? `${formatDayChip(key)}: ${formatKwh(profile.total)} kWh${isToday ? ' (en curso)' : ''}`
                       : isFuture
                         ? formatDayChip(key)
-                        : `${formatDayChip(key)}: sin datos`
+                        : isPendingDay
+                          ? `${formatDayChip(key)}: cargando…`
+                          : `${formatDayChip(key)}: sin datos`
                   }
                   className={cn(
                     'relative flex aspect-square items-center justify-center rounded-lg font-mono text-xs font-semibold tabular-nums transition-all',
@@ -242,7 +245,8 @@ export function NetworkDayComparisonPanel({ sedeId, panelId, pointId, today }: N
                     isToday && 'border-2 border-primary bg-card text-primary',
                     disabled && profile && !isFuture && 'cursor-not-allowed opacity-50',
                     // Al final para que ganen sobre el color del texto.
-                    !profile && !isFuture && 'border border-dashed border-border text-text-muted/50',
+                    isPendingDay && 'animate-pulse bg-muted text-text-muted/60',
+                    !profile && !isFuture && !isPendingDay && 'border border-dashed border-border text-text-muted/50',
                     isFuture && 'font-normal text-text-muted/40'
                   )}
                   style={{

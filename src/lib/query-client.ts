@@ -1,4 +1,5 @@
 import { QueryClient } from '@tanstack/react-query'
+import { clearPersistentCache } from './persistent-cache'
 
 /**
  * Singleton de TanStack Query para toda la app.
@@ -23,7 +24,9 @@ export const queryClient = new QueryClient({
  * `['headquarters']`, `['water-headquarters']`) no incluyen al usuario, así
  * que sin este `clear()` el siguiente usuario vería las sedes, paneles,
  * tuberías y puntos de la sesión anterior hasta que expire el `staleTime`.
+ * También borra lo guardado en el navegador (días pasados del Mapa de Red).
  */
 export function clearSessionCache(): void {
   queryClient.clear()
+  void clearPersistentCache()
 }

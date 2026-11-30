@@ -1,8 +1,9 @@
 import { useMemo } from 'react'
 import { Link } from '@tanstack/react-router'
-import { useQueries, useQuery } from '@tanstack/react-query'
+import { useQueries } from '@tanstack/react-query'
 import { Bell, CalendarRange, Radio } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { useInView } from '@/hooks/use-in-view'
 import {
   fetchAlertsLatestBySubtype,
   fetchCurrentMonitoringLatestByPhase,
@@ -10,14 +11,15 @@ import {
   fetchPowerDemandLatestBySubtype,
   fetchVoltageFluctuationLatestByPhase,
 } from '../api/alerts'
-import { fetchReadingsGraphEspecific } from '../api/readings-graph-especific'
 import type { AlertItem, AlertsLatestBySubtypeResponse, DeviceMeasurementPoint } from '../types'
+import { usePointDayProfiles } from '../hooks/use-point-day-profiles'
+import { scheduleMapRequest } from '../lib/map-request-queue'
 import { formatKwh, type NetworkPeriodRange } from '../lib/network-map'
 import {
   averageProfile,
   compareWithHabitual,
   getComparisonWindow,
-  parseDayProfiles,
+  sameWeekdayReferenceKeys,
   sameWeekdayReferences,
   weekdayName,
   type HourlyValues,
@@ -73,7 +75,8 @@ export function LiveInsight({ sedeId, panelId, pointId, todayKey, device, onOpen
   const queries = useQueries({
     queries: LIVE_CATEGORIES.map((category) => ({
       queryKey: ['network-latest-reading', sedeId, panelId, pointId, todayKey, category],
-      queryFn: () => fetchLatestReading(sedeId, panelId, pointId, todayKey, category),
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        scheduleMapRequest('normal', () => fetchLatestReading(sedeId, panelId, pointId, todayKey, category), signal),
       staleTime: 60 * 1000,
       refetchInterval: 60 * 1000,
     })),
@@ -177,18 +180,23 @@ interface HabitualInsightProps {
 
 export function HabitualInsight({ sedeId, panelId, pointId, today, onOpenDays }: HabitualInsightProps) {
   const window = useMemo(() => getComparisonWindow(today), [today])
-  // Misma consulta (5 semanas) que la comparación de días: abrirla no vuelve a pedir datos.
-  const { data, isLoading, isError, dataUpdatedAt } = useQuery({
-    queryKey: ['readings-graph-especific', sedeId, panelId, pointId, window.dateAfter, window.dateBefore],
-    queryFn: () => fetchReadingsGraphEspecific(sedeId, panelId, pointId, window.dateAfter, window.dateBefore),
-    staleTime: 5 * 60 * 1000,
-  })
+  // Solo los 5 días que se comparan (hoy y el mismo día de las 4 semanas anteriores), no 5 semanas seguidas.
+  const days = useMemo(() => [window.todayKey, ...sameWeekdayReferenceKeys(window.todayKey)], [window.todayKey])
+  const { profiles, pending, failed, todayUpdatedAt } = usePointDayProfiles(
+    sedeId,
+    panelId,
+    pointId,
+    days,
+    window.todayKey,
+    () => 'normal'
+  )
+  const isLoading = pending.size > 0
+  const isError = failed.size === days.length
 
-  const profiles = useMemo(() => parseDayProfiles(data), [data])
   const todayProfile = profiles.get(window.todayKey)
   const references = sameWeekdayReferences(profiles, window.todayKey)
   const habitual = averageProfile(references)
-  const currentHour = new Date(dataUpdatedAt || today.getTime()).getHours()
+  const currentHour = new Date(todayUpdatedAt || today.getTime()).getHours()
   const comparison = compareWithHabitual(todayProfile, habitual, currentHour)
   const weekday = weekdayName(window.todayKey)
   const weekdays = weekdayName(window.todayKey, true)
@@ -278,15 +286,20 @@ interface AlertsInsightProps {
 }
 
 export function AlertsInsight({ sedeId, panelId, pointId, range }: AlertsInsightProps) {
+  // Dos de estas consultas tardan ~40 s en el servidor: solo se piden cuando la sección se ve.
+  const [sectionRef, inView] = useInView<HTMLDivElement>()
   const queries = useQueries({
     queries: ALERT_SOURCES.map((source) => ({
       queryKey: [source.key, pointId],
-      queryFn: () => source.fetch(pointId),
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        // Carril propio: algunas de estas consultas tardan 40 s o más en el servidor.
+        scheduleMapRequest('low', () => source.fetch(pointId), signal, 'slow'),
+      enabled: inView,
       staleTime: 2 * 60 * 1000,
     })),
   })
 
-  const isLoading = queries.some((q) => q.isLoading)
+  const isLoading = !inView || queries.some((q) => q.isPending)
   const failed = queries.filter((q) => q.isError).length
   const byCategory = ALERT_SOURCES.map((source, i) => ({
     label: source.label,
@@ -300,76 +313,78 @@ export function AlertsInsight({ sedeId, panelId, pointId, range }: AlertsInsight
     .slice(0, 3)
 
   return (
-    <InsightSection
-      icon={Bell}
-      title="Alertas de hoy"
-      action={
-        <Link
-          to="/energia/dashboard/alertas-historial"
-          search={{
-            sede: String(sedeId),
-            panel: String(panelId),
-            punto: String(pointId),
-            desde: range.dateAfter,
-            hasta: range.dateBefore,
-            pagina: undefined,
-            subtype: undefined,
-            category: undefined,
-            indicator: undefined,
-            phase: undefined,
-          }}
-          className="shrink-0 text-xs font-semibold text-primary hover:text-primary-hover"
-        >
-          Historial →
-        </Link>
-      }
-    >
-      {isLoading ? (
-        <ListSkeleton rows={1} />
-      ) : failed === ALERT_SOURCES.length ? (
-        <ErrorNote text="No se pudieron cargar las alertas de este punto." />
-      ) : total === 0 ? (
-        <p className="flex items-center gap-2 text-sm text-text-secondary">
-          <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />
-          Sin alertas hoy.
-        </p>
-      ) : (
-        <>
-          <p className="text-sm text-text-secondary">
-            <strong className="font-mono text-base font-semibold tabular-nums text-danger">{total}</strong>{' '}
-            {total === 1 ? 'alerta' : 'alertas'} hoy
+    <div ref={sectionRef}>
+      <InsightSection
+        icon={Bell}
+        title="Alertas de hoy"
+        action={
+          <Link
+            to="/energia/dashboard/alertas-historial"
+            search={{
+              sede: String(sedeId),
+              panel: String(panelId),
+              punto: String(pointId),
+              desde: range.dateAfter,
+              hasta: range.dateBefore,
+              pagina: undefined,
+              subtype: undefined,
+              category: undefined,
+              indicator: undefined,
+              phase: undefined,
+            }}
+            className="shrink-0 text-xs font-semibold text-primary hover:text-primary-hover"
+          >
+            Historial →
+          </Link>
+        }
+      >
+        {isLoading ? (
+          <ListSkeleton rows={1} />
+        ) : failed === ALERT_SOURCES.length ? (
+          <ErrorNote text="No se pudieron cargar las alertas de este punto." />
+        ) : total === 0 ? (
+          <p className="flex items-center gap-2 text-sm text-text-secondary">
+            <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />
+            Sin alertas hoy.
           </p>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {byCategory
-              .filter((c) => c.count > 0)
-              .map((c) => (
-                <span key={c.label} className="rounded-full bg-danger/10 px-2 py-0.5 text-[11px] font-semibold text-danger">
-                  {c.label} · {c.count}
-                </span>
-              ))}
-          </div>
-          {latest.length > 0 && (
-            <ul className="mt-3 space-y-2">
-              {latest.map((alert) => (
-                <li key={`${alert.category}-${alert.id}`} className="rounded-lg border border-border px-3 py-2">
-                  <p className="flex items-center justify-between gap-2 text-[13px] font-medium text-foreground">
-                    <span className="truncate">{alert.subindicator_name || alert.indicator_name}</span>
-                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-text-muted">{alert.time}</span>
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-text-muted">
-                    {alert.category}
-                    {alert.origin ? ` · ${alert.origin}` : ''} · valor {formatAlertNumber(alert.value)} · límite{' '}
-                    {formatAlertNumber(alert.limit)}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          )}
-        </>
-      )}
-      {failed > 0 && failed < ALERT_SOURCES.length && (
-        <p className="mt-2 text-[11px] text-warning">No se pudieron cargar {failed} de las 5 categorías.</p>
-      )}
-    </InsightSection>
+        ) : (
+          <>
+            <p className="text-sm text-text-secondary">
+              <strong className="font-mono text-base font-semibold tabular-nums text-danger">{total}</strong>{' '}
+              {total === 1 ? 'alerta' : 'alertas'} hoy
+            </p>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {byCategory
+                .filter((c) => c.count > 0)
+                .map((c) => (
+                  <span key={c.label} className="rounded-full bg-danger/10 px-2 py-0.5 text-[11px] font-semibold text-danger">
+                    {c.label} · {c.count}
+                  </span>
+                ))}
+            </div>
+            {latest.length > 0 && (
+              <ul className="mt-3 space-y-2">
+                {latest.map((alert) => (
+                  <li key={`${alert.category}-${alert.id}`} className="rounded-lg border border-border px-3 py-2">
+                    <p className="flex items-center justify-between gap-2 text-[13px] font-medium text-foreground">
+                      <span className="truncate">{alert.subindicator_name || alert.indicator_name}</span>
+                      <span className="shrink-0 font-mono text-[11px] tabular-nums text-text-muted">{alert.time}</span>
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-text-muted">
+                      {alert.category}
+                      {alert.origin ? ` · ${alert.origin}` : ''} · valor {formatAlertNumber(alert.value)} · límite{' '}
+                      {formatAlertNumber(alert.limit)}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+        {failed > 0 && failed < ALERT_SOURCES.length && (
+          <p className="mt-2 text-[11px] text-warning">No se pudieron cargar {failed} de las 5 categorías.</p>
+        )}
+      </InsightSection>
+    </div>
   )
 }

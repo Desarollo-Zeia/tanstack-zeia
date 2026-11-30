@@ -2,6 +2,7 @@ import { useMemo, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Activity, ChartColumn } from 'lucide-react'
 import { fetchReadingsGraph } from '../api/readings-graph'
+import { scheduleMapRequest } from '../lib/map-request-queue'
 import { formatReadingsAxisLabel, formatReadingsTooltipTitle } from '../lib/readings-graph-labels'
 import { formatKwh } from '../lib/network-map'
 import { InsightSection } from './network-map-ui'
@@ -41,15 +42,20 @@ export function NetworkMapTrend({
       'energy',
       lastBy,
     ],
-    queryFn: () =>
-      fetchReadingsGraph(
-        headquarterId,
-        panelId,
-        measurementPointId,
-        dateAfter,
-        dateBefore,
-        CONSUMPTION_INDICATOR,
-        lastBy
+    queryFn: ({ signal }) =>
+      scheduleMapRequest(
+        'normal',
+        () =>
+          fetchReadingsGraph(
+            headquarterId,
+            panelId,
+            measurementPointId,
+            dateAfter,
+            dateBefore,
+            CONSUMPTION_INDICATOR,
+            lastBy
+          ),
+        signal
       ),
     staleTime: 5 * 60 * 1000,
   })

@@ -6,6 +6,7 @@ import { formatDateShort } from '@/lib/date-utils'
 import { fetchCurrentImbalanced } from '../api/current-imbalanced'
 import { fetchVoltageImbalanced } from '../api/voltage-imbalanced'
 import { fetchUnbalancedCurrentCountersGraph } from '../api/unbalanced-current'
+import { scheduleMapRequest } from '../lib/map-request-queue'
 import type { DeviceMeasurementPoint } from '../types'
 import type { NetworkPowerState, NetworkUnbalanceState } from '../hooks/use-network-insights'
 import {
@@ -478,19 +479,22 @@ export function PointUnbalanceInsight({ sedeId, panel, pointId, range, device, o
   // Mismas keys que la tabla de eventos y la gráfica de conteos del módulo Desbalance.
   const current = useQuery({
     queryKey: ['current-imbalanced-events', sedeId, panel.id, pointId, range.dateAfter, range.dateBefore, 1],
-    queryFn: () => fetchCurrentImbalanced(sedeId, panel.id, pointId, range.dateAfter, range.dateBefore, 1),
+    queryFn: ({ signal }) =>
+      scheduleMapRequest('normal', () => fetchCurrentImbalanced(sedeId, panel.id, pointId, range.dateAfter, range.dateBefore, 1), signal),
     enabled: !singlePhase,
     staleTime: 5 * 60 * 1000,
   })
   const voltage = useQuery({
     queryKey: ['voltage-imbalanced-events', sedeId, panel.id, pointId, range.dateAfter, range.dateBefore, 1],
-    queryFn: () => fetchVoltageImbalanced(sedeId, panel.id, pointId, range.dateAfter, range.dateBefore, 1),
+    queryFn: ({ signal }) =>
+      scheduleMapRequest('normal', () => fetchVoltageImbalanced(sedeId, panel.id, pointId, range.dateAfter, range.dateBefore, 1), signal),
     enabled: !singlePhase,
     staleTime: 5 * 60 * 1000,
   })
   const counters = useQuery({
     queryKey: ['unbalanced-current-counters', sedeId, panel.id, pointId, stripAfter, range.dateBefore],
-    queryFn: () => fetchUnbalancedCurrentCountersGraph(sedeId, panel.id, pointId, stripAfter, range.dateBefore),
+    queryFn: ({ signal }) =>
+      scheduleMapRequest('normal', () => fetchUnbalancedCurrentCountersGraph(sedeId, panel.id, pointId, stripAfter, range.dateBefore), signal),
     enabled: !singlePhase,
     staleTime: 5 * 60 * 1000,
   })

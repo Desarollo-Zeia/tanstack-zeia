@@ -20,6 +20,7 @@ import { cn } from '@/lib/utils'
 import { getElectricParameter } from '@/lib/electric-parameters'
 import { fetchReadings } from '../api/readings'
 import { fetchDeviceMeasurementPointsList } from '../api/measurement-points'
+import { scheduleMapRequest } from '../lib/map-request-queue'
 import type { Category } from '../hooks/use-home-filters'
 import type { NetworkPowerState } from '../hooks/use-network-insights'
 import { findFirstIndicatorWithData, resolveCategoryIndicators } from '../utils/indicators'
@@ -139,16 +140,18 @@ export function NetworkReadingsPanel({ sedeId, panelId, pointId, range }: Networ
   const dateBefore = parseDateKey(range.dateBefore)
 
   // Umbrales y topología del punto (mismo caché que los otros módulos).
+  // Los paneles laterales los abre el usuario: van antes que lo que carga en segundo plano.
   const { data: devices } = useQuery({
     queryKey: ['device-measurement-points-list', sedeId, panelId],
-    queryFn: () => fetchDeviceMeasurementPointsList(sedeId, panelId),
+    queryFn: ({ signal }) => scheduleMapRequest('high', () => fetchDeviceMeasurementPointsList(sedeId, panelId), signal),
     staleTime: 10 * 60 * 1000,
   })
   const measurementPoint = devices?.results.find((p) => p.id === pointId) ?? null
 
   const { data, isLoading } = useQuery({
     queryKey: ['readings', sedeId, panelId, pointId, range.dateAfter, range.dateBefore, category, page],
-    queryFn: () => fetchReadings(sedeId, panelId, pointId, range.dateAfter, range.dateBefore, category, page),
+    queryFn: ({ signal }) =>
+      scheduleMapRequest('high', () => fetchReadings(sedeId, panelId, pointId, range.dateAfter, range.dateBefore, category, page), signal),
   })
 
   const indicatorKeys = data && data.results.length > 0 ? Object.keys(data.results[0].indicators.values) : []

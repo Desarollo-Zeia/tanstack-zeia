@@ -77,20 +77,22 @@ function isCompleteDay(profile: DayProfile | undefined): profile is DayProfile {
   return profile != null && profile.hoursWithData >= 18
 }
 
+/** Fechas del mismo día de la semana en las semanas anteriores (la más reciente primero). */
+export function sameWeekdayReferenceKeys(todayKey: string, maxWeeks = 4): string[] {
+  const today = parseDateKey(todayKey)
+  if (!today) return []
+  return Array.from({ length: maxWeeks }, (_, i) => toDateKey(addDays(today, -7 * (i + 1))))
+}
+
 /** Los mismos días de la semana anteriores (hasta 4 semanas) con datos completos. */
 export function sameWeekdayReferences(
   profiles: Map<string, DayProfile>,
   todayKey: string,
   maxWeeks = 4
 ): DayProfile[] {
-  const today = parseDateKey(todayKey)
-  if (!today) return []
-  const references: DayProfile[] = []
-  for (let week = 1; week <= maxWeeks; week++) {
-    const profile = profiles.get(toDateKey(addDays(today, -7 * week)))
-    if (isCompleteDay(profile)) references.push(profile)
-  }
-  return references
+  return sameWeekdayReferenceKeys(todayKey, maxWeeks)
+    .map((key) => profiles.get(key))
+    .filter(isCompleteDay)
 }
 
 export function completeDays(profiles: DayProfile[]): DayProfile[] {

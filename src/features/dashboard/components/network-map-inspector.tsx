@@ -16,8 +16,9 @@ import {
   type ResolvedNetworkSelection,
 } from '../lib/network-map'
 import type { DeviceMeasurementPoint, Headquarter } from '../types'
-import type { NetworkPowerState, NetworkUnbalanceState } from '../hooks/use-network-insights'
+import type { NetworkCostState, NetworkPowerState, NetworkUnbalanceState } from '../hooks/use-network-insights'
 import type { NetworkDetailKind } from './network-map-drawers'
+import { ConnectionInsight, EnergyCostLine } from './network-map-connection'
 import { PointUnbalanceInsight, PowerInsight, UnbalanceSummary } from './network-map-insights'
 import { AlertsInsight, HabitualInsight, LiveInsight } from './network-point-insights'
 import { NetworkMapTrend } from './network-map-trend'
@@ -42,6 +43,7 @@ interface NetworkMapInspectorProps {
   today: Date
   power: NetworkPowerState
   unbalance: NetworkUnbalanceState
+  cost: NetworkCostState
   devicesById: ReadonlyMap<number, DeviceMeasurementPoint>
   compareIds: number[]
   onSelect: (selection: NetworkSelection) => void
@@ -84,7 +86,7 @@ const POINT_ACTION =
 
 // ─── Sede ───────────────────────────────────────────────────────────────────
 
-function SedeDetail({ sedeId, headquarter, model, range, power, unbalance, onSelect, onOpenDetail }: NetworkMapInspectorProps) {
+function SedeDetail({ sedeId, headquarter, model, range, power, unbalance, cost, onSelect, onOpenDetail }: NetworkMapInspectorProps) {
   const isLoading = !model.isComplete
   const maxKwh = model.topPoints[0]?.kwh ?? 0
   const singleDay = range.days === 1
@@ -100,6 +102,7 @@ function SedeDetail({ sedeId, headquarter, model, range, power, unbalance, onSel
             ≈ {(model.totalKwh / range.days).toLocaleString('es-PE', { maximumFractionDigits: 0 })} kWh por día
           </p>
         )}
+        <EnergyCostLine kwh={model.totalKwh} model={model} cost={cost} isLoading={isLoading} isSede />
       </EnergyHero>
 
       <dl className="mt-4 grid grid-cols-2 gap-2">
@@ -108,6 +111,7 @@ function SedeDetail({ sedeId, headquarter, model, range, power, unbalance, onSel
       </dl>
 
       <div className="mt-4 space-y-4">
+        <ConnectionInsight model={model} sedeName={headquarter.name} selection={{ kind: 'sede' }} onSelect={onSelect} />
         <PowerInsight
           scope="sede"
           power={power}
@@ -162,6 +166,7 @@ function PanelDetail({
   range,
   power,
   unbalance,
+  cost,
   onSelect,
   onOpenDetail,
   panel,
@@ -187,14 +192,12 @@ function PanelDetail({
               {panel.isPeak && <Chip tone="danger">Mayor consumo</Chip>}
             </div>
           )}
+          <EnergyCostLine kwh={panel.kwh} model={model} cost={cost} isLoading={panel.status === 'loading'} />
         </EnergyHero>
       )}
 
-      <dl className="mt-4 space-y-2 text-sm">
-        <DetailRow label="Medidor general" value={panel.mainMeterName ?? '—'} />
-      </dl>
-
       <div className="mt-4 space-y-4">
+        <ConnectionInsight model={model} sedeName={headquarter.name} selection={{ kind: 'panel', panel }} onSelect={onSelect} />
         <PowerInsight
           scope="panel"
           power={power}
@@ -257,6 +260,7 @@ function PointDetail({
   range,
   today,
   power,
+  cost,
   devicesById,
   compareIds,
   onSelect,
@@ -293,6 +297,7 @@ function PointDetail({
           <Chip>{formatShare(point.shareOfSede)} de la sede</Chip>
           {point.isPeak && <Chip tone="danger">Mayor consumo de la sede</Chip>}
         </div>
+        <EnergyCostLine kwh={point.kwh} model={model} cost={cost} />
       </EnergyHero>
 
       {canCompare && point.id != null && (
@@ -330,6 +335,10 @@ function PointDetail({
           {point.description ?? 'Energía que entra al tablero y no pasa por ninguno de sus puntos medidos.'}
         </p>
       )}
+
+      <div className="mt-4">
+        <ConnectionInsight model={model} sedeName={headquarter.name} selection={{ kind: 'point', panel, point }} onSelect={onSelect} />
+      </div>
 
       {photoUrl && (
         <button

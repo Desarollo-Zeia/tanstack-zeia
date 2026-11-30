@@ -14,6 +14,7 @@ import {
 import { ArrowRight, GitCompareArrows, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { fetchReadingsGraph } from '../api/readings-graph'
+import { scheduleMapRequest } from '../lib/map-request-queue'
 import type { ReadingGraphPoint } from '../types'
 import type { NetworkPowerState } from '../hooks/use-network-insights'
 import { formatReadingsAxisLabel } from '../lib/readings-graph-labels'
@@ -134,7 +135,12 @@ export function NetworkComparePanel({ sedeId, points, model, range, power }: Net
   const { seriesData, isLoading } = useQueries({
     queries: points.map((point) => ({
       queryKey: ['readings-graph', sedeId, point.panelId, point.id, range.dateAfter, range.dateBefore, 'EPpos', 'energy', lastBy],
-      queryFn: () => fetchReadingsGraph(sedeId, point.panelId, point.id!, range.dateAfter, range.dateBefore, 'EPpos', lastBy),
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        scheduleMapRequest(
+          'normal',
+          () => fetchReadingsGraph(sedeId, point.panelId, point.id!, range.dateAfter, range.dateBefore, 'EPpos', lastBy),
+          signal
+        ),
       enabled: point.id != null,
       staleTime: 5 * 60 * 1000,
     })),
