@@ -1,9 +1,14 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useRouterState } from '@tanstack/react-router'
-import { ChevronLeft, ChevronRight, Network, Zap } from 'lucide-react'
+import { ChevronLeft, ChevronRight, LayoutDashboard, Network, Zap } from 'lucide-react'
 import { useAuth } from '@/features/auth/hooks/use-auth'
 import { useResource } from '@/features/auth/hooks/use-resource'
-import { ENERGY_HOME_URL, getResourceModuleUrls, normalizeModuleUrl } from '@/features/auth/lib/modules'
+import {
+  ENERGY_HOME_URL,
+  GENERAL_DASHBOARD_URL,
+  getResourceModuleUrls,
+  normalizeModuleUrl,
+} from '@/features/auth/lib/modules'
 import { cn } from '@/lib/utils'
 
 export function DashboardSidebar() {
@@ -56,7 +61,7 @@ interface SidebarNavProps {
  */
 export function SidebarNav({ collapsed = false, className, onNavigate }: SidebarNavProps) {
   const { user } = useAuth()
-  const { resource } = useResource()
+  const { resource, enabledResources } = useResource()
   const currentPath = useRouterState({ select: (state) => state.location.pathname })
 
   const modules =
@@ -67,9 +72,28 @@ export function SidebarNav({ collapsed = false, className, onNavigate }: Sidebar
   // El Mapa de Red es el inicio de energía. Mientras el backend no lo envíe en
   // energy_modules se agrega aquí; si ya viene, no se duplica.
   const showMapLink = resource === 'energy' && !getResourceModuleUrls(user, 'energy').includes(ENERGY_HOME_URL)
+  // El Dashboard General junta luz y agua: solo para quien tiene los dos recursos.
+  // Tampoco viene del backend; si algún día llega en los módulos, no se duplica.
+  const showGeneralLink =
+    enabledResources.includes('energy') &&
+    enabledResources.includes('water') &&
+    !getResourceModuleUrls(user, resource).includes(GENERAL_DASHBOARD_URL)
 
   return (
     <nav className={className}>
+      {showGeneralLink && (
+        <div className="mb-1">
+          <SidebarLink
+            href={GENERAL_DASHBOARD_URL}
+            icon=""
+            iconNode={<LayoutDashboard className="w-5 h-5 shrink-0" />}
+            label="Dashboard general"
+            collapsed={collapsed}
+            active={currentPath === GENERAL_DASHBOARD_URL}
+            onNavigate={onNavigate}
+          />
+        </div>
+      )}
       {showMapLink && (
         <div className="mb-1">
           <SidebarLink

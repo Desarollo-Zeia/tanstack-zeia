@@ -4,6 +4,12 @@ import { getEnabledResources, type Resource } from '@/features/auth/hooks/use-re
 /** Inicio de energía: el Mapa de Red es la forma principal de recorrer la app. */
 export const ENERGY_HOME_URL = '/energia/dashboard/mapa'
 
+/**
+ * Dashboard General (las sedes, luz y agua juntos). No pertenece a un recurso: el sidebar
+ * lo muestra a quien tiene los dos y cambiar de recurso no saca de la página.
+ */
+export const GENERAL_DASHBOARD_URL = '/energia/dashboard/general'
+
 export function normalizeModuleUrl(url: string | null | undefined): string | null {
   if (!url) return null
   const trimmed = url.trim()
