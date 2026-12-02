@@ -18,6 +18,7 @@ import { Route as EnergiaDashboardPanelRouteImport } from './routes/energia/dash
 import { Route as EnergiaDashboardMonitoreoRouteImport } from './routes/energia/dashboard/monitoreo'
 import { Route as EnergiaDashboardMapaRouteImport } from './routes/energia/dashboard/mapa'
 import { Route as EnergiaDashboardHomeRouteImport } from './routes/energia/dashboard/home'
+import { Route as EnergiaDashboardGeneralRouteImport } from './routes/energia/dashboard/general'
 import { Route as EnergiaDashboardDesbalanceRouteImport } from './routes/energia/dashboard/desbalance'
 import { Route as EnergiaDashboardComparadorRouteImport } from './routes/energia/dashboard/comparador'
 import { Route as EnergiaDashboardAlertasHistorialRouteImport } from './routes/energia/dashboard/alertas-historial'
@@ -80,6 +81,11 @@ const EnergiaDashboardMapaRoute = EnergiaDashboardMapaRouteImport.update({
 const EnergiaDashboardHomeRoute = EnergiaDashboardHomeRouteImport.update({
   id: '/energia/dashboard/home',
   path: '/energia/dashboard/home',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EnergiaDashboardGeneralRoute = EnergiaDashboardGeneralRouteImport.update({
+  id: '/energia/dashboard/general',
+  path: '/energia/dashboard/general',
   getParentRoute: () => rootRouteImport,
 } as any)
 const EnergiaDashboardDesbalanceRoute =
@@ -190,6 +196,7 @@ export interface FileRoutesByFullPath {
   '/energia/dashboard/alertas-historial': typeof EnergiaDashboardAlertasHistorialRoute
   '/energia/dashboard/comparador': typeof EnergiaDashboardComparadorRoute
   '/energia/dashboard/desbalance': typeof EnergiaDashboardDesbalanceRouteWithChildren
+  '/energia/dashboard/general': typeof EnergiaDashboardGeneralRoute
   '/energia/dashboard/home': typeof EnergiaDashboardHomeRoute
   '/energia/dashboard/mapa': typeof EnergiaDashboardMapaRoute
   '/energia/dashboard/monitoreo': typeof EnergiaDashboardMonitoreoRoute
@@ -217,6 +224,7 @@ export interface FileRoutesByTo {
   '/energia/dashboard/alertas-historial': typeof EnergiaDashboardAlertasHistorialRoute
   '/energia/dashboard/comparador': typeof EnergiaDashboardComparadorRoute
   '/energia/dashboard/desbalance': typeof EnergiaDashboardDesbalanceRouteWithChildren
+  '/energia/dashboard/general': typeof EnergiaDashboardGeneralRoute
   '/energia/dashboard/home': typeof EnergiaDashboardHomeRoute
   '/energia/dashboard/mapa': typeof EnergiaDashboardMapaRoute
   '/energia/dashboard/monitoreo': typeof EnergiaDashboardMonitoreoRoute
@@ -245,6 +253,7 @@ export interface FileRoutesById {
   '/energia/dashboard/alertas-historial': typeof EnergiaDashboardAlertasHistorialRoute
   '/energia/dashboard/comparador': typeof EnergiaDashboardComparadorRoute
   '/energia/dashboard/desbalance': typeof EnergiaDashboardDesbalanceRouteWithChildren
+  '/energia/dashboard/general': typeof EnergiaDashboardGeneralRoute
   '/energia/dashboard/home': typeof EnergiaDashboardHomeRoute
   '/energia/dashboard/mapa': typeof EnergiaDashboardMapaRoute
   '/energia/dashboard/monitoreo': typeof EnergiaDashboardMonitoreoRoute
@@ -274,6 +283,7 @@ export interface FileRouteTypes {
     | '/energia/dashboard/alertas-historial'
     | '/energia/dashboard/comparador'
     | '/energia/dashboard/desbalance'
+    | '/energia/dashboard/general'
     | '/energia/dashboard/home'
     | '/energia/dashboard/mapa'
     | '/energia/dashboard/monitoreo'
@@ -301,6 +311,7 @@ export interface FileRouteTypes {
     | '/energia/dashboard/alertas-historial'
     | '/energia/dashboard/comparador'
     | '/energia/dashboard/desbalance'
+    | '/energia/dashboard/general'
     | '/energia/dashboard/home'
     | '/energia/dashboard/mapa'
     | '/energia/dashboard/monitoreo'
@@ -328,6 +339,7 @@ export interface FileRouteTypes {
     | '/energia/dashboard/alertas-historial'
     | '/energia/dashboard/comparador'
     | '/energia/dashboard/desbalance'
+    | '/energia/dashboard/general'
     | '/energia/dashboard/home'
     | '/energia/dashboard/mapa'
     | '/energia/dashboard/monitoreo'
@@ -356,6 +368,7 @@ export interface RootRouteChildren {
   EnergiaDashboardAlertasHistorialRoute: typeof EnergiaDashboardAlertasHistorialRoute
   EnergiaDashboardComparadorRoute: typeof EnergiaDashboardComparadorRoute
   EnergiaDashboardDesbalanceRoute: typeof EnergiaDashboardDesbalanceRouteWithChildren
+  EnergiaDashboardGeneralRoute: typeof EnergiaDashboardGeneralRoute
   EnergiaDashboardHomeRoute: typeof EnergiaDashboardHomeRoute
   EnergiaDashboardMapaRoute: typeof EnergiaDashboardMapaRoute
   EnergiaDashboardMonitoreoRoute: typeof EnergiaDashboardMonitoreoRoute
@@ -430,6 +443,13 @@ declare module '@tanstack/react-router' {
       path: '/energia/dashboard/home'
       fullPath: '/energia/dashboard/home'
       preLoaderRoute: typeof EnergiaDashboardHomeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/energia/dashboard/general': {
+      id: '/energia/dashboard/general'
+      path: '/energia/dashboard/general'
+      fullPath: '/energia/dashboard/general'
+      preLoaderRoute: typeof EnergiaDashboardGeneralRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/energia/dashboard/desbalance': {
@@ -596,6 +616,7 @@ const rootRouteChildren: RootRouteChildren = {
   EnergiaDashboardAlertasHistorialRoute: EnergiaDashboardAlertasHistorialRoute,
   EnergiaDashboardComparadorRoute: EnergiaDashboardComparadorRoute,
   EnergiaDashboardDesbalanceRoute: EnergiaDashboardDesbalanceRouteWithChildren,
+  EnergiaDashboardGeneralRoute: EnergiaDashboardGeneralRoute,
   EnergiaDashboardHomeRoute: EnergiaDashboardHomeRoute,
   EnergiaDashboardMapaRoute: EnergiaDashboardMapaRoute,
   EnergiaDashboardMonitoreoRoute: EnergiaDashboardMonitoreoRoute,

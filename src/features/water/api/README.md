@@ -24,6 +24,9 @@ interface WaterHeadquartersResponse {
     id: number
     name: string
     is_active: boolean
+    // Departamento (ubicación) de la sede; null si no tiene uno asignado.
+    // La misma sede puede traerlo en energía y no en agua: los dashboards anuales usan el que exista.
+    department: { id: number; name: string } | null
     water_pipes: Array<{
       id: number
       name: string
