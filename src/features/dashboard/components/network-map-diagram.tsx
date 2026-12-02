@@ -131,7 +131,15 @@ interface NetworkMapDiagramProps {
   onToggleCompare: (pointId: number) => void
   /** Clic en el fondo del mapa (fuera de los nodos): cierra el detalle. */
   onClearSelection: () => void
+  /**
+   * Sin la sede ni la barra principal: los tableros arriba y sus puntos debajo
+   * (la vista Edificio dibuja así la red del tablero elegido, junto al plano).
+   */
+  showSede?: boolean
 }
+
+/** Sin sede: los tableros empiezan arriba del todo. */
+const PANELS_ONLY_LAYOUT = { ...L, sedeHeight: 0, trunkLength: 0, feederLength: 0 }
 
 /**
  * Diagrama de arriba hacia abajo: la sede, la barra principal, una columna por
@@ -149,6 +157,7 @@ export function NetworkMapDiagram({
   onSelect,
   onToggleCompare,
   onClearSelection,
+  showSede = true,
 }: NetworkMapDiagramProps) {
   const [hovered, setHovered] = useState<NetworkSelection | null>(null)
   // Solo guarda lo que el usuario abrió o cerró a mano; si no, se decide solo.
@@ -178,8 +187,8 @@ export function NetworkMapDiagram({
   )
 
   const layout = useMemo(
-    () => layoutNetworkMap(blocks.map((b) => ({ key: b.panel.key, rowCount: b.rows.length }))),
-    [blocks]
+    () => layoutNetworkMap(blocks.map((b) => ({ key: b.panel.key, rowCount: b.rows.length })), showSede ? L : PANELS_ONLY_LAYOUT),
+    [blocks, showSede]
   )
 
   const setExpanded = (panelId: number, expanded: boolean) => {
@@ -239,6 +248,8 @@ export function NetworkMapDiagram({
         onMouseLeave={() => setHovered(null)}
       >
         {/* ── Conductores: tronco, barra principal y alimentadores ─────── */}
+        {showSede && (
+          <>
         <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible" aria-hidden="true">
           <g className="transition-opacity duration-300" style={{ opacity: isFocused ? 0.3 : 1 }}>
             {/* El halo va en un solo grupo: donde se juntan los tramos no se oscurece */}
@@ -380,6 +391,8 @@ export function NetworkMapDiagram({
             </span>
           </button>
         </div>
+          </>
+        )}
 
         {/* ── Una columna por tablero, con sus puntos debajo ──────────── */}
         {blocks.map(({ panel, rows }, i) => {

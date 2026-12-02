@@ -1,6 +1,8 @@
 import { useCallback, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
-import { Building2, CalendarDays, MousePointerClick } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { Building, Building2, CalendarDays, MousePointerClick, Network, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { useAuth } from '@/features/auth/hooks/use-auth'
 import { DashboardShell } from '@/features/dashboard/components/shell'
 import { NetworkMapFilters } from '@/features/dashboard/components/network-map-filters'
 import { NetworkMapDiagram } from '@/features/dashboard/components/network-map-diagram'
@@ -16,8 +18,9 @@ import {
 import { NetworkDayComparisonPanel } from '@/features/dashboard/components/network-day-comparison'
 import { NetworkComparePanel, NetworkCompareToggle, NetworkCompareTray } from '@/features/dashboard/components/network-compare'
 import { ModulesMenu } from '@/features/dashboard/components/modules-menu'
-import { ErrorNote } from '@/features/dashboard/components/network-map-ui'
-import { useMapaFilters } from '@/features/dashboard/hooks/use-mapa-filters'
+import { ErrorNote, ToolbarSegmented } from '@/features/dashboard/components/network-map-ui'
+import { BuildingLocationInsight, NetworkBuildingView } from '@/features/dashboard/components/network-building'
+import { useMapaFilters, type MapaView } from '@/features/dashboard/hooks/use-mapa-filters'
 import { useNetworkMap } from '@/features/dashboard/hooks/use-network-map'
 import {
   useNetworkDevices,
@@ -33,8 +36,11 @@ import {
   toDateKey,
   toNetworkSelection,
   type NetworkPointNode,
+  type ResolvedNetworkSelection,
 } from '@/features/dashboard/lib/network-map'
 import { buildLayerView } from '@/features/dashboard/lib/network-layers'
+import { findBuildingId, indexBuilding, locateInBuilding } from '@/features/dashboard/lib/building-layout'
+import { loadBuildingLayout } from '@/features/dashboard/data/buildings'
 import { getCycleLabel } from '@/features/dashboard/lib/billing-format'
 import { usePersistFilterSelection } from '@/hooks/use-persist-filter-selection'
 import { Card, CardContent } from '@/components/ui/card'
@@ -58,6 +64,15 @@ const INSPECTOR_PLACEMENT = cn(
   'min-[1160px]:rounded-xl min-[1160px]:border min-[1160px]:shadow-soft'
 )
 
+/** Red = quién depende de quién; Edificio = dónde está (solo sedes con planos cargados). */
+const VIEW_OPTIONS: ReadonlyArray<{ value: MapaView; label: string; icon: LucideIcon; title: string }> = [
+  { value: 'red', label: 'Red', icon: Network, title: 'Quién depende de quién' },
+  { value: 'edificio', label: 'Edificio', icon: Building, title: 'En qué piso y en qué lugar del plano está cada tablero' },
+]
+
+/** La red del tablero elegido en el edificio no compara puntos. */
+const NO_COMPARE_COLORS: ReadonlyMap<number, string> = new Map()
+
 export function MapaPage() {
   const filters = useMapaFilters()
   const { sedeId, currentHeadquarter, range, periodStatus, layer, selection, compareIds, today, setSelection } = filters
@@ -70,10 +85,45 @@ export function MapaPage() {
   const cost = useNetworkEnergyCost(sedeId, range, todayKey, layer === 'costo' ? 'high' : 'normal')
 
   const resolved = resolveNetworkSelection(selection, model)
+
+  // ─── Vista Edificio (piloto): solo sedes con planos cargados en el frontend ──
+  const { user } = useAuth()
+  const companyNames = useMemo(() => (user?.companies ?? []).map((c) => c.name), [user])
+  const buildingId = findBuildingId(currentHeadquarter?.name, companyNames)
+  const { data: buildingLayout } = useQuery({
+    queryKey: ['building-layout', buildingId],
+    queryFn: () => {
+      if (buildingId == null) throw new Error('Missing building')
+      return loadBuildingLayout(buildingId)
+    },
+    enabled: buildingId != null,
+    staleTime: Infinity,
+  })
+  const buildingIndex = useMemo(
+    () => (buildingLayout && buildingLayout.id === buildingId ? indexBuilding(buildingLayout, model) : null),
+    [buildingLayout, buildingId, model]
+  )
+  // En las sedes con planos se entra por el edificio; con algo ya elegido (o "Red" a mano), la red.
+  const showBuilding =
+    buildingId != null &&
+    (filters.vista === 'edificio' || (filters.vista == null && resolved.kind === 'none' && compareIds.length === 0))
+  const locatedKey = buildingIndex ? locateInBuilding(buildingIndex, resolved, filters.ubicar) : null
+  // Tablero con medidor elegido en el edificio: su plano junto a su red (solo ese tablero y sus puntos).
+  const focusPanel = showBuilding && (resolved.kind === 'panel' || resolved.kind === 'point') ? resolved.panel : null
+  const focusModel = focusPanel ? { ...model, panels: [focusPanel] } : null
+  // Sus puntos ya se ven junto al plano: el detalle muestra el punto elegido o, si no, el primero.
+  const focusPoint = focusPanel
+    ? resolved.kind === 'point'
+      ? resolved.point
+      : (focusPanel.points.find((p) => p.id != null && !p.isOtherLoads) ?? null)
+    : null
+  const shown: ResolvedNetworkSelection =
+    focusPanel && focusPoint ? { kind: 'point', panel: focusPanel, point: focusPoint } : resolved
+
   // Sin nada elegido no hay panel de detalle: el mapa se ve solo.
-  const inspected = resolved.kind === 'none' ? null : resolved
-  const selectedPanel = resolved.kind === 'panel' || resolved.kind === 'point' ? resolved.panel : null
-  const selectedPanelId = resolved.kind === 'point' ? resolved.panel.id : null
+  const inspected = shown.kind === 'none' ? null : shown
+  const selectedPanel = shown.kind === 'panel' || shown.kind === 'point' ? shown.panel : null
+  const selectedPanelId = shown.kind === 'point' ? shown.panel.id : null
 
   // Umbrales por punto: de todos los tableros en la capa Potencia; si no, solo del punto elegido.
   const devicePanelIds =
@@ -132,6 +182,16 @@ export function MapaPage() {
   const closeDetail = useCallback(() => setDetail(null), [])
   const closeInspector = useCallback(() => setSelection({ kind: 'none' }), [setSelection])
 
+  const locationSection =
+    buildingIndex && inspected && inspected.kind !== 'sede' ? (
+      <BuildingLocationInsight
+        index={buildingIndex}
+        panel={inspected.panel}
+        isPoint={inspected.kind === 'point'}
+        onOpen={showBuilding ? undefined : () => filters.setVista('edificio')}
+      />
+    ) : null
+
   // La selección del mapa es el filtro de los demás módulos: se persiste igual que sus selects.
   const panelCandidates = useMemo(() => model.panels.map((p) => ({ id: p.id })), [model.panels])
   const pointCandidates = useMemo(
@@ -181,8 +241,14 @@ export function MapaPage() {
       />
       {showMap && (
         <div className="flex flex-wrap items-center gap-2 lg:ml-auto">
-          <NetworkLayerSwitch layer={layer} onChange={filters.setLayer} />
-          <NetworkCompareToggle active={isComparing} onToggle={isComparing ? exitCompare : () => setCompareModeOn(true)} />
+          {buildingId != null && (
+            <ToolbarSegmented label="Vista del mapa" options={VIEW_OPTIONS} value={showBuilding ? 'edificio' : 'red'} onChange={filters.setVista} />
+          )}
+          {/* Las capas pintan la red; en el edificio solo cuando se ve la red del tablero elegido */}
+          {(!showBuilding || focusPanel) && <NetworkLayerSwitch layer={layer} onChange={filters.setLayer} />}
+          {!showBuilding && (
+            <NetworkCompareToggle active={isComparing} onToggle={isComparing ? exitCompare : () => setCompareModeOn(true)} />
+          )}
         </div>
       )}
     </div>
@@ -230,34 +296,75 @@ export function MapaPage() {
                 <ErrorNote text={view.error} />
               </div>
             )}
-            <NetworkMapDiagram
-              sedeName={currentHeadquarter.name}
-              periodShortLabel={range.shortLabel}
-              model={model}
-              view={view}
-              selection={toNetworkSelection(resolved)}
-              compareMode={isComparing}
-              compareColors={compareColors}
-              canAddCompare={compareIds.length < MAX_COMPARE_POINTS}
-              onSelect={setSelection}
-              onToggleCompare={filters.toggleCompare}
-              onClearSelection={closeInspector}
-            />
-            {/* Pie del lienzo: período, leyenda e indicación, pequeños y en gris para no competir con el mapa */}
-            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5 px-4 pb-3">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                <span className="text-[11px] font-medium text-text-secondary">{range.label}</span>
-                <NetworkLayerLegend layer={layer} />
-              </div>
-              {!inspected && !isComparing && (
-                <p className="inline-flex items-center gap-1.5 text-[11px] text-text-muted">
-                  <MousePointerClick className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  Haz clic en la sede, un tablero o un punto para ver su detalle
-                </p>
-              )}
-            </div>
+            {showBuilding ? (
+              buildingIndex ? (
+                <NetworkBuildingView
+                  index={buildingIndex}
+                  networkPanels={model.panels}
+                  locatedKey={locatedKey}
+                  focusPanel={focusPanel}
+                  focusDiagram={
+                    focusModel && focusPanel ? (
+                      <NetworkMapDiagram
+                        sedeName={currentHeadquarter.name}
+                        periodShortLabel={range.shortLabel}
+                        model={focusModel}
+                        view={view}
+                        selection={toNetworkSelection(shown)}
+                        compareMode={false}
+                        compareColors={NO_COMPARE_COLORS}
+                        canAddCompare={false}
+                        onSelect={setSelection}
+                        onToggleCompare={filters.toggleCompare}
+                        // Fuera de los nodos: vuelve al tablero (no sale de él).
+                        onClearSelection={() => setSelection({ kind: 'panel', panelId: focusPanel.id })}
+                        showSede={false}
+                      />
+                    ) : null
+                  }
+                  onSelectPanel={(panel) => filters.selectInBuilding({ kind: 'panel', panelId: panel.id })}
+                  onLocate={filters.setLocate}
+                  onShowFullNetwork={() => filters.setVista('red')}
+                  onClearSelection={closeInspector}
+                />
+              ) : (
+                <div className="flex h-[360px] flex-col items-center justify-center gap-3">
+                  <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+                  <p className="text-sm text-text-muted">Cargando los planos del edificio...</p>
+                </div>
+              )
+            ) : (
+              <>
+                <NetworkMapDiagram
+                  sedeName={currentHeadquarter.name}
+                  periodShortLabel={range.shortLabel}
+                  model={model}
+                  view={view}
+                  selection={toNetworkSelection(resolved)}
+                  compareMode={isComparing}
+                  compareColors={compareColors}
+                  canAddCompare={compareIds.length < MAX_COMPARE_POINTS}
+                  onSelect={setSelection}
+                  onToggleCompare={filters.toggleCompare}
+                  onClearSelection={closeInspector}
+                />
+                {/* Pie del lienzo: período, leyenda e indicación, pequeños y en gris para no competir con el mapa */}
+                <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5 px-4 pb-3">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <span className="text-[11px] font-medium text-text-secondary">{range.label}</span>
+                    <NetworkLayerLegend layer={layer} />
+                  </div>
+                  {!inspected && !isComparing && (
+                    <p className="inline-flex items-center gap-1.5 text-[11px] text-text-muted">
+                      <MousePointerClick className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      Haz clic en la sede, un tablero o un punto para ver su detalle
+                    </p>
+                  )}
+                </div>
+              </>
+            )}
           </div>
-          {isComparing && (
+          {isComparing && !showBuilding && (
             <NetworkCompareTray
               points={comparePoints}
               onRemove={filters.toggleCompare}
@@ -281,9 +388,13 @@ export function MapaPage() {
             devicesById={devicesById}
             compareIds={compareIds}
             onSelect={setSelection}
-            onToggleCompare={filters.toggleCompare}
+            // En el edificio no se compara: "Comparar con otros puntos" lleva a la red con el punto agregado.
+            onToggleCompare={focusPanel ? filters.compareInNetwork : filters.toggleCompare}
             onOpenDetail={setDetail}
             onClose={closeInspector}
+            // En el edificio el detalle del punto acompaña al tablero elegido: no se cierra solo (ni con Esc).
+            closable={!focusPanel}
+            locationSection={locationSection}
             className={INSPECTOR_PLACEMENT}
           />
         )}
@@ -294,7 +405,7 @@ export function MapaPage() {
   // ─── Detalle a pedido (sin salir del mapa) ────────────────────────────────
   let drawer: ReactNode = null
   if (detail && range && sedeId != null && currentHeadquarter) {
-    const point = resolved.kind === 'point' && resolved.point.id != null ? resolved.point : null
+    const point = shown.kind === 'point' && shown.point.id != null ? shown.point : null
     const panel = selectedPanel
 
     if (detail === 'comparar' && comparePoints.length >= 2) {

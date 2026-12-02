@@ -10,6 +10,11 @@ function asParam(value: unknown): string | undefined {
   return undefined
 }
 
+function shortParam(value: unknown, maxLength: number): string | undefined {
+  const param = asParam(value)
+  return param && param.length <= maxLength ? param : undefined
+}
+
 interface MapaSearch {
   sede: string | undefined
   periodo: NetworkPeriod | undefined
@@ -21,6 +26,10 @@ interface MapaSearch {
   comparar: string | undefined
   /** Detalle de la sede abierto. Opcional: los enlaces al mapa no necesitan pasarlo. */
   info?: typeof SEDE_INFO_PARAM
+  /** Vista elegida a mano. Sin el parámetro: el edificio si la sede tiene planos y no hay nada elegido; si no, la red. */
+  vista?: 'edificio' | 'red'
+  /** Código de los planos de un tablero sin medidor ubicado en el edificio ("TE-P2.2"). */
+  ubicar?: string
 }
 
 export const Route = createFileRoute('/energia/dashboard/mapa')({
@@ -35,5 +44,7 @@ export const Route = createFileRoute('/energia/dashboard/mapa')({
     punto: asParam(search.punto),
     comparar: asParam(search.comparar),
     info: search.info === SEDE_INFO_PARAM ? SEDE_INFO_PARAM : undefined,
+    vista: search.vista === 'edificio' || search.vista === 'red' ? search.vista : undefined,
+    ubicar: shortParam(search.ubicar, 40),
   }),
 })

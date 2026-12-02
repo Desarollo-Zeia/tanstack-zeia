@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ArrowRight, CalendarRange, Camera, Check, Cpu, GitCompareArrows, Info, X, Zap } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -50,6 +50,10 @@ interface NetworkMapInspectorProps {
   onOpenDetail: (detail: NetworkDetailKind) => void
   /** Cierra el panel: no queda nada elegido y el mapa vuelve a usar todo el ancho. */
   onClose: () => void
+  /** Sección "Ubicación" (piso y plano) en el detalle de tablero y punto, si la sede tiene planos. */
+  locationSection?: ReactNode
+  /** Con false no hay X ni Esc: el detalle acompaña a otra cosa elegida (el tablero en el edificio). */
+  closable?: boolean
   className?: string
 }
 
@@ -70,7 +74,7 @@ function trailOf(selection: InspectedNetworkSelection, sedeName: string, onSelec
  * fondo del mapa.
  */
 export function NetworkMapInspector(props: NetworkMapInspectorProps) {
-  const { selection, headquarter, onSelect, onClose, className } = props
+  const { selection, headquarter, onSelect, onClose, closable = true, className } = props
   const [zoomPhoto, setZoomPhoto] = useState<string | null>(null)
   const selectionKey =
     selection.kind === 'sede' ? 'sede' : selection.kind === 'panel' ? selection.panel.key : selection.point.key
@@ -79,6 +83,7 @@ export function NetworkMapInspector(props: NetworkMapInspectorProps) {
 
   // Esc cierra el detalle, salvo que haya un diálogo encima (lecturas, curva, foto…): primero se cierra ese.
   useEffect(() => {
+    if (!closable) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return
       if (document.querySelector('[aria-modal="true"]')) return
@@ -86,7 +91,7 @@ export function NetworkMapInspector(props: NetworkMapInspectorProps) {
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
+  }, [onClose, closable])
 
   return (
     <aside aria-label={`Detalle de ${title}`} className={cn('flex flex-col overflow-hidden bg-card text-text-primary', className)}>
@@ -94,15 +99,17 @@ export function NetworkMapInspector(props: NetworkMapInspectorProps) {
         <div className="min-w-0 flex-1 pt-1.5">
           <Breadcrumb items={trailOf(selection, headquarter.name, onSelect)} />
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Cerrar el detalle"
-          title="Cerrar (Esc)"
-          className="-mr-2 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-text-muted transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-        >
-          <X className="h-4 w-4" />
-        </button>
+        {closable && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Cerrar el detalle"
+            title="Cerrar (Esc)"
+            className="-mr-2 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-text-muted transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        )}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-5 scrollbar-thin">
         <div key={selectionKey} className="animate-fade-in">
@@ -213,6 +220,7 @@ function PanelDetail({
   cost,
   onSelect,
   onOpenDetail,
+  locationSection,
   panel,
 }: NetworkMapInspectorProps & { panel: NetworkPanelNode }) {
   const maxKwh = panel.points.reduce((max, p) => Math.max(max, p.kwh), 0)
@@ -241,6 +249,7 @@ function PanelDetail({
 
       <div className="mt-4 space-y-4">
         <ConnectionInsight model={model} sedeName={headquarter.name} selection={{ kind: 'panel', panel }} onSelect={onSelect} />
+        {locationSection}
         <PowerInsight
           scope="panel"
           power={power}
@@ -309,6 +318,7 @@ function PointDetail({
   onSelect,
   onToggleCompare,
   onOpenDetail,
+  locationSection,
   panel,
   point,
   onZoomPhoto,
@@ -372,8 +382,9 @@ function PointDetail({
         </p>
       )}
 
-      <div className="mt-4">
+      <div className="mt-4 space-y-4">
         <ConnectionInsight model={model} sedeName={headquarter.name} selection={{ kind: 'point', panel, point }} onSelect={onSelect} />
+        {locationSection}
       </div>
 
       {photoUrl && (

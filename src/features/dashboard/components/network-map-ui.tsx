@@ -251,7 +251,11 @@ export function PhotoModal({ url, onClose }: { url: string; onClose: () => void 
       className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 backdrop-blur-sm"
       onClick={onClose}
       onKeyDown={(e) => {
-        if (e.key === 'Escape') onClose()
+        if (e.key === 'Escape') {
+          // Esc cierra solo la foto: sin esto, el mismo Esc también cerraba el detalle de abajo.
+          e.preventDefault()
+          onClose()
+        }
       }}
       role="dialog"
       aria-modal="true"

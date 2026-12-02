@@ -478,3 +478,28 @@
     animation: none;
   }
 }
+
+/* Vista Edificio: anillo que late sobre el tablero ubicado en el plano del piso */
+@keyframes building-ping {
+  from {
+    transform: scale(0.8);
+    opacity: 0.9;
+  }
+  to {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+}
+
+.building-ping {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: building-ping 1.6s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .building-ping {
+    animation: none;
+    opacity: 0.5;
+  }
+}

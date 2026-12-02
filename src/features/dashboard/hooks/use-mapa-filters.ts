@@ -31,6 +31,9 @@ import { isNetworkLayer, type NetworkLayer } from '../lib/network-layers'
  */
 export type PeriodStatus = 'ready' | 'loading' | 'unavailable' | 'pick'
 
+/** `red`: quién depende de quién. `edificio`: dónde está cada tablero (solo sedes con planos). */
+export type MapaView = 'red' | 'edificio'
+
 export function useMapaFilters() {
   const navigate = useNavigate({ from: '/energia/dashboard/mapa' })
   const search = useSearch({ from: '/energia/dashboard/mapa' })
@@ -104,6 +107,9 @@ export function useMapaFilters() {
     [search.tablero, search.punto, search.info]
   )
   const compareIds = useMemo(() => parseCompareIds(search.comparar), [search.comparar])
+  const vista: MapaView | null = search.vista === 'edificio' || search.vista === 'red' ? search.vista : null
+  // Tablero de los planos sin medidor en la plataforma (los medidos se eligen como tablero o punto).
+  const ubicar = search.ubicar ? search.ubicar : null
 
   const setSedeId = useCallback(
     (id: number) => {
@@ -116,6 +122,9 @@ export function useMapaFilters() {
           punto: undefined,
           info: undefined,
           comparar: undefined,
+          ubicar: undefined,
+          // La sede nueva arranca en su vista de entrada (el edificio, si tiene planos).
+          vista: undefined,
         }),
         resetScroll: false,
       })
@@ -162,7 +171,42 @@ export function useMapaFilters() {
   const setSelection = useCallback(
     (next: NetworkSelection) => {
       navigate({
-        search: (prev) => ({ ...prev, ...selectionToSearch(next) }),
+        search: (prev) => ({ ...prev, ...selectionToSearch(next), ubicar: undefined }),
+        replace: true,
+        resetScroll: false,
+      })
+    },
+    [navigate]
+  )
+
+  const setVista = useCallback(
+    (value: MapaView) => {
+      navigate({
+        search: (prev) => ({ ...prev, vista: value }),
+        replace: true,
+        resetScroll: false,
+      })
+    },
+    [navigate]
+  )
+
+  // Elegir un tablero en el edificio: el edificio pasa a mostrar su plano junto a su red.
+  // Es un paso nuevo en el historial: "atrás" vuelve a la lista de pisos.
+  const selectInBuilding = useCallback(
+    (next: NetworkSelection) => {
+      navigate({
+        search: (prev) => ({ ...prev, ...selectionToSearch(next), ubicar: undefined, vista: 'edificio' }),
+        resetScroll: false,
+      })
+    },
+    [navigate]
+  )
+
+  // Ubicar un tablero de los planos que la plataforma no mide: no hay detalle que abrir.
+  const setLocate = useCallback(
+    (code: string) => {
+      navigate({
+        search: (prev) => ({ ...prev, tablero: undefined, punto: undefined, info: undefined, ubicar: code }),
         replace: true,
         resetScroll: false,
       })
@@ -192,6 +236,18 @@ export function useMapaFilters() {
     [compareIds, setCompareIds]
   )
 
+  // Desde el edificio: agrega el punto a la comparación y pasa a la red, donde se compara.
+  const compareInNetwork = useCallback(
+    (pointId: number) => {
+      const ids = compareIds.includes(pointId) ? compareIds : [...compareIds, pointId].slice(0, MAX_COMPARE_POINTS)
+      navigate({
+        search: (prev) => ({ ...prev, comparar: ids.join(','), vista: 'red' }),
+        resetScroll: false,
+      })
+    },
+    [compareIds, navigate]
+  )
+
   return {
     today,
     headquarters,
@@ -209,6 +265,8 @@ export function useMapaFilters() {
     layer,
     selection,
     compareIds,
+    vista,
+    ubicar,
     setSedeId,
     setPeriodo,
     setCustomRange,
@@ -216,5 +274,9 @@ export function useMapaFilters() {
     setSelection,
     setCompareIds,
     toggleCompare,
+    compareInNetwork,
+    setVista,
+    setLocate,
+    selectInBuilding,
   }
 }
