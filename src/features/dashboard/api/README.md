@@ -23,6 +23,8 @@ interface HeadquartersResponse {
     id: number
     name: string
     is_active: boolean
+    // Departamento (ubicación) de la sede; null si no tiene uno asignado
+    department: { id: number; name: string } | null
     electrical_panels: Array<{
       id: number
       name: string
