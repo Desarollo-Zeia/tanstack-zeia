@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils'
 import { useAuth } from '@/features/auth/hooks/use-auth'
 import { useResource } from '@/features/auth/hooks/use-resource'
 import type { Resource } from '@/features/auth/hooks/use-resource'
-import { getResourceHomeUrl, getResourceModuleUrls } from '@/features/auth/lib/modules'
+import { GENERAL_DASHBOARD_URL, getResourceHomeUrl, getResourceModuleUrls } from '@/features/auth/lib/modules'
 
 const RESOURCE_OPTIONS: Array<{ value: Resource; label: string; icon: typeof Zap }> = [
   { value: 'energy', label: 'Energía', icon: Zap },
@@ -24,10 +24,11 @@ export function ResourceSwitcher() {
     if (next === resource) return
     setResource(next)
 
-    // Si la página actual existe también en el recurso destino, se mantiene.
+    // Si la página actual existe también en el recurso destino, se mantiene
+    // (el Dashboard General es de los dos recursos).
     // Si no existe, se navega al inicio del recurso destino (en energía, el Mapa de Red).
     const targetUrls = getResourceModuleUrls(user, next)
-    if (targetUrls.includes(currentPath)) return
+    if (targetUrls.includes(currentPath) || currentPath === GENERAL_DASHBOARD_URL) return
 
     const homeUrl = getResourceHomeUrl(user, next)
     if (homeUrl) {

@@ -123,6 +123,21 @@ describe('ResourceSwitcher', () => {
     })
   })
 
+  it('stays on the General dashboard (luz + agua) when switching resource', async () => {
+    localStorage.setItem('zeia-auth', JSON.stringify({ token: 'abc', user: mockUser() }))
+    mockRouter.pathname = '/energia/dashboard/general'
+
+    const user = userEvent.setup()
+    render(<ResourceSwitcher />)
+
+    await user.click(screen.getByRole('button', { name: /agua/i }))
+
+    await waitFor(() => {
+      expect(localStorage.getItem('zeia-resource')).toBe('water')
+    })
+    expect(mockRouter.navigate).not.toHaveBeenCalled()
+  })
+
   it('renders nothing when only one resource is enabled', () => {
     localStorage.setItem(
       'zeia-auth',

@@ -107,6 +107,7 @@ All energy-related routes use the `/energia/` prefix (matching the API response)
 | `/` | `src/routes/index.tsx` | Landing page with module selection card |
 | `/energia/login` | `src/routes/energia/login.tsx` | Authentication page |
 | `/energia/dashboard/panel` | `src/routes/energia/dashboard/panel.tsx` | Panel Dashboard |
+| `/energia/dashboard/general` | `src/routes/energia/dashboard/general.tsx` | Dashboard General: las sedes, luz y agua por año (`consumption-yearly`). Enlace fijo del sidebar para quien tiene los dos recursos |
 | `/energia/dashboard/home` | `src/routes/energia/dashboard/home.tsx` | Análisis por Indicador |
 | `/energia/dashboard/monitoreo` | `src/routes/energia/dashboard/monitoreo.tsx` | Monitoreo de Potencia |
 | `/energia/dashboard/desbalance` | `src/routes/energia/dashboard/desbalance.tsx` | Desbalance de Carga |
@@ -157,6 +158,7 @@ The sidebar is **dynamic** based on the login API response (with one exception, 
 - Icons are base64 SVG strings decoded and rendered with `dangerouslySetInnerHTML`
 - Active state is determined by comparing `currentPath` with each link's `url`
 - **Exception:** for the energy resource the sidebar prepends a static "Mapa de Red" link (`ENERGY_HOME_URL`) while the backend does not send `energia/dashboard/mapa` in `energy_modules`. If the backend adds it, the static link is not shown (no duplicates).
+- **Exception:** users with both resources (energy and water) get a static "Dashboard general" link (`GENERAL_DASHBOARD_URL`, `/energia/dashboard/general`) at the top of either sidebar. It is not shown if the backend already sends that URL. Switching resource on that page does not navigate away (`ResourceSwitcher`).
 - The link list lives in `SidebarNav` (exported from `sidebar.tsx`); the sidebar and the map's "Módulos" menu both render it.
 
 ### 7. Theme System
@@ -177,6 +179,13 @@ src/
 │   ├── input.tsx              # Form inputs with focus ring
 │   └── label.tsx              # Uppercase labels with tracking
 ├── features/
+│   ├── consumption-yearly/      # Dashboard General: sedes, luz y agua por año (api/README.md documenta el endpoint)
+│   │   ├── api/consumption-yearly.ts   # GET /{headquarter|enterprise}/{id}/{energy|water}/consumption-yearly/
+│   │   ├── hooks/                # use-consumption-yearly (sede o empresa), use-yearly-sedes
+│   │   ├── lib/                  # yearly-data (cálculos), yearly-sedes (ubicación), yearly-search (URL), yearly-format, yearly-layout (rejilla)
+│   │   ├── components/           # year-toolbar, year-kpis, month-bars, sede-ranking, general-month-detail, year-ui
+│   │   ├── pages/                # general-dashboard
+│   │   └── fixtures.ts           # respuestas de ejemplo para los tests
 │   ├── auth/
 │   │   ├── types.ts           # AuthResponse, User, Company, EnergyModule, etc.
 │   │   ├── api/
@@ -345,7 +354,7 @@ interface AuthResponse {
 
 ## Data Fetching Standards
 
-This project follows a strict pattern for data fetching, query state, loading UI, and URL-driven filters. **All dashboard modules must follow these standards.** The reference implementation is `src/routes/energia/dashboard/panel.tsx`.
+This project follows a strict pattern for data fetching, query state, loading UI, and URL-driven filters. **All dashboard modules must follow these standards.** The reference implementation is `src/routes/energia/dashboard/panel.tsx`. The Dashboard General (`src/features/consumption-yearly/`) follows the same rules; its page receives the URL search from the route file (`Route.useSearch()` / `Route.useNavigate()`) as props.
 
 ### 1. URL as Source of Truth for Filters
 
@@ -471,6 +480,7 @@ The standard supports additional filters beyond sede/panel/dates:
 > **For specific endpoint details** (URLs, query params, response types), see the `README.md` inside each feature's `api/` folder:
 > - `src/features/dashboard/api/README.md`
 > - `src/features/auth/api/README.md`
+> - `src/features/consumption-yearly/api/README.md`
 
 ---
 
@@ -519,6 +529,7 @@ Then I will reply with the list of sections registered for that module.
 | Module | Route | Sections |
 |--------|-------|----------|
 | Panel Dashboard | `/energia/dashboard/panel` | Tabs `?vista=` (Todos los tableros = default \| Por tablero). Todos los tableros: `AllPanelsHero` (total kWh sumado + promedio/día + top + conteo, sin metadata), `AllPanelsChart` (barras por tablero, pico en rojo), `AllPanelsDetail` (puntos del tablero con kWh y %) — fan-out de `consumption-distribution` por cada panel activo. Por tablero: Filter Bar, KPI Row, Split View (Chart Section + Data List), Data Table |
+| Dashboard General | `/energia/dashboard/general` | La vista de **sedes** (el Panel Dashboard, en cambio, es el detalle de tableros y puntos de monitoreo de una sede). Resumen anual de luz y agua con `consumption-yearly`; las dos listas de sedes se unen por id. Con sidebar y pocas tarjetas: la gráfica es la protagonista. URL: `ubicacion` (departamento o `sin`), `sede`, `anio`, `ver=consumo` (por defecto en S/), `mes` (mes del detalle; sin valor, el último con ciclo). Encabezado (`YearToolbar`): título + Ubicación y Sede como botones si hay hasta 3 opciones (si no, selector) + Año; lo que tiene una sola opción no se muestra; si no entran al lado del título, bajan a la línea de abajo. Tarjetas (`KpiRow`): Gasto total (luz + agua en la moneda principal; otras monedas aparte; ≈ por mes), Luz y Agua (consumo, monto y cuánto pesa cada uno en el gasto) y Mes más alto (solo desde 3 meses con dato), con su variación vs los mismos meses del año anterior. **El ciclo en curso no entra en variaciones ni promedios** (va a medias: `closedMonths`), pero sí en los totales. Debajo, rejilla (`lib/yearly-layout.ts`): a la izquierda la tarjeta «Gasto por mes» con una fila de `MonthBars` por servicio, cada una con su escala (valor encima de cada barra, variación vs el mismo mes del año anterior salvo en el mes en curso, marca punteada del año anterior, rayas = dato que puede cambiar, «Más alto», tramos de 3+ meses sin datos rotulados «Sin ciclo de facturación» o «Meses por venir», sin repetir el rótulo si las dos filas tienen el mismo hueco; selector S/ \| Consumo en su encabezado; clic = `mes`) y `SedeRanking` «Gasto por sede» (luz + agua apiladas; clic = `sede`); a la derecha, siempre visible y fijo al hacer scroll, `GeneralMonthDetail` (flechas para cambiar de mes; gasto del mes y luz y agua con su ciclo y el mismo mes del año anterior). Bajo 1280 px va todo en una columna: gráfica, detalle, ranking. Una sede → `/headquarter/{id}/{energy|water}/consumption-yearly/`; varias → `enterprise_id` leído del pedido de una sede + `/enterprise/{id}/{energy|water}/consumption-yearly/?headquarter_ids=` |
 | Análisis por Indicador | `/energia/dashboard/home` | Filter Bar, Split View (Readings Table + Readings Graph) |
 | Monitoreo de Potencia | `/energia/dashboard/monitoreo` | (pending) |
 | Desbalance de Carga | `/energia/dashboard/desbalance` | Filter Bar (Sede, Panel, Punto, Fechas), Top 3 Cards (Mayor desbalance del día), Corriente/Voltaje Toggle + `UnbalancedCountersGraph`, "Ver alertas" button |
@@ -1100,7 +1111,7 @@ This updates `src/routeTree.gen.ts` automatically.
 1. **NEVER** manually edit `src/routeTree.gen.ts` — it is auto-generated
 2. **This is a SPA** — no SSR, no server functions, no `@tanstack/react-start`
 3. **Routes must use `/energia/` prefix** — matches the API response URLs
-4. **Sidebar is dynamic** — driven by `user.energy_modules` from login response, plus the static "Mapa de Red" link for energy (see section 6)
+4. **Sidebar is dynamic** — driven by `user.energy_modules` from login response, plus the static "Mapa de Red" link for energy and "Dashboard general" for users with both resources (see section 6)
 5. **Use the skills** — Check `.agents/skills/` before implementing UI/routing/data fetching
 6. **Dark mode** — Toggle adds/removes `dark` class on `<html>`, CSS variables handle the rest
 7. **Authentication** — Check `localStorage.getItem('zeia-auth')` for session state
