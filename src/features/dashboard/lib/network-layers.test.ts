@@ -104,6 +104,12 @@ describe('capa Costo', () => {
     expect(isNetworkLayer('costo')).toBe(true)
   })
 
+  it('por ahora el mapa solo ofrece consumo y costo', () => {
+    expect(isNetworkLayer('consumo')).toBe(true)
+    expect(isNetworkLayer('potencia')).toBe(false)
+    expect(isNetworkLayer('desbalance')).toBe(false)
+  })
+
   it('cada elemento cuesta sus kWh por el precio medio', () => {
     const model = sampleModel()
     const view = buildLayerView('costo', model, baseInputs)

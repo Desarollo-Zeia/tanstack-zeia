@@ -212,3 +212,53 @@ export function levelLabelOf(index: BuildingIndex, panel: BuildingPanel | null |
   if (!panel?.level) return 'Sin piso en los planos'
   return index.levels.get(panel.level)?.label ?? panel.level
 }
+
+// ─── Con qué se abre el edificio ────────────────────────────────────────────
+
+/**
+ * Tablero con que se abre el edificio cuando no hay nada elegido: el primero de
+ * la plataforma (orden de la sede) que figura en los planos con su piso; si
+ * ninguno figura, el primero. No depende del consumo: no cambia mientras carga.
+ */
+export function defaultBuildingPanel(index: BuildingIndex, panels: readonly NetworkPanelNode[]): NetworkPanelNode | null {
+  const inPlans = panels.find((panel) => {
+    const key = index.codeByPanelId.get(panel.id)
+    return key != null && index.panels.get(key)?.level != null
+  })
+  return inPlans ?? panels[0] ?? null
+}
+
+export interface BuildingFocus {
+  /** Tablero con medidor que se ve con su plano y su red; null: la lista de pisos. */
+  panel: NetworkPanelNode | null
+  /** `panel` no está en la URL: es el de entrada (`defaultBuildingPanel`). */
+  isDefault: boolean
+  /** Clave en los planos del tablero ubicado (el de `panel` o el de `?ubicar=`). */
+  locatedKey: string | null
+  /** Piso abierto a mano (`?piso=`), si existe en los planos. */
+  floorId: string | null
+}
+
+/**
+ * Qué muestra el edificio: el tablero elegido, el tablero sin medidor que se
+ * ubicó o el piso que se abrió. Sin nada de eso abre un tablero con medidor,
+ * así la vista nunca queda en "elige un tablero".
+ */
+export function resolveBuildingFocus(
+  index: BuildingIndex,
+  panels: readonly NetworkPanelNode[],
+  selection: ResolvedNetworkSelection,
+  ubicar: string | null,
+  piso: string | null
+): BuildingFocus {
+  const floorId = piso && index.levels.has(piso) ? piso : null
+  const locatedKey = locateInBuilding(index, selection, ubicar)
+  if (selection.kind === 'panel' || selection.kind === 'point') {
+    return { panel: selection.panel, isDefault: false, locatedKey, floorId }
+  }
+  if (selection.kind === 'none' && locatedKey == null && floorId == null) {
+    const panel = defaultBuildingPanel(index, panels)
+    if (panel) return { panel, isDefault: true, locatedKey: index.codeByPanelId.get(panel.id) ?? null, floorId: null }
+  }
+  return { panel: null, isDefault: false, locatedKey, floorId }
+}

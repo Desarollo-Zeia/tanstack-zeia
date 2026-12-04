@@ -1,10 +1,13 @@
 import { useCallback, useMemo, type ReactNode } from 'react'
-import { Building2, CalendarRange, Droplets, Flame, Wallet, Zap } from 'lucide-react'
+import { Link } from '@tanstack/react-router'
+import { ArrowRight, Building2, CalendarRange, Droplets, Flame, Wallet, Zap } from 'lucide-react'
 import { DashboardShell } from '@/features/dashboard/components/shell'
 import { ToolbarSegmented } from '@/features/dashboard/components/network-map-ui'
 import { useResource } from '@/features/auth/hooks/use-resource'
+import { ENERGY_HOME_URL } from '@/features/auth/lib/modules'
+import { ALL_SEDES_PARAM } from '@/features/dashboard/lib/network-company'
 import { usePersistFilterSelection } from '@/hooks/use-persist-filter-selection'
-import type { ConsumptionYearlyResponse, Resource, YearlySede } from '../types'
+import type { ConsumptionYearlyMonth, ConsumptionYearlyResponse, Resource, YearlySede } from '../types'
 import { useYearlySedes } from '../hooks/use-yearly-sedes'
 import { useConsumptionYearly } from '../hooks/use-consumption-yearly'
 import { mergeYearlySedes, resolveSedeSelection } from '../lib/yearly-sedes'
@@ -90,6 +93,8 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
   const { enabledResources } = useResource()
   const hasEnergy = enabledResources.includes('energy')
   const hasWater = enabledResources.includes('water')
+  // Con un solo servicio los textos no hablan del otro ("Luz mes a mes", no "Luz y agua").
+  const servicesLabel = hasEnergy && hasWater ? 'Luz y agua' : hasWater ? 'Agua' : 'Luz'
 
   // ─── Sedes de los dos servicios (mismo id = misma sede) ───────────────────
   const energySedesQuery = useYearlySedes('energy', hasEnergy)
@@ -173,10 +178,49 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
     selection.locations.find((l) => l.value === selection.ubicacion)?.label ??
     (allSedes.length > 1 ? 'Todas las sedes' : null)
 
+  // Del resumen al detalle, con lo mismo que se ve aquí: la sede a la vista o, si son
+  // varias, todas las sedes juntas en el Mapa de Red.
+  const mapSedeId = selection.sede?.id ?? (selection.ids.length === 1 ? selection.ids[0] : null)
+  const mapSede = mapSedeId != null ? (energySedes.find((s) => s.id === mapSedeId) ?? null) : null
+  const mapScope = mapSede ? String(mapSede.id) : energyIds.length > 1 ? ALL_SEDES_PARAM : undefined
+  const mapScopeName = mapSede ? ` de ${mapSede.name}` : mapScope === ALL_SEDES_PARAM ? ' de todas las sedes' : ''
+  const mapLinkClass =
+    'inline-flex items-center gap-1 rounded text-xs font-semibold text-primary transition-colors hover:text-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40'
+  const mapLink = hasEnergy ? (
+    <Link
+      to={ENERGY_HOME_URL}
+      search={{ sede: mapScope, periodo: 'mes' }}
+      title={`Mapa de Red${mapScopeName}: consumo de este mes por tablero`}
+      className={mapLinkClass}
+    >
+      Ver dónde se consume
+      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+    </Link>
+  ) : null
+  // El ciclo del mes elegido, tablero por tablero: responde "¿en qué se fue este monto?".
+  const cycleLink = (resource: Resource, month: ConsumptionYearlyMonth) =>
+    resource === 'energy' && month.period_start && month.period_end ? (
+      <Link
+        to={ENERGY_HOME_URL}
+        search={{
+          sede: mapScope,
+          periodo: 'custom',
+          desde: month.period_start,
+          hasta: month.period_end,
+          capa: metric === 'monto' ? 'costo' : undefined,
+        }}
+        title={`Mapa de Red${mapScopeName}: ${metric === 'monto' ? 'costo' : 'consumo'} de cada tablero en este ciclo`}
+        className={mapLinkClass}
+      >
+        {metric === 'monto' ? 'Ver en qué tableros se gastó' : 'Ver en qué tableros se consumió'}
+        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+      </Link>
+    ) : null
+
   const toolbar = (
     <YearToolbar
       title="Dashboard General"
-      subtitle={['Luz y agua mes a mes', scope].filter(Boolean).join(' · ')}
+      subtitle={[`${servicesLabel} mes a mes`, scope].filter(Boolean).join(' · ')}
       isLoading={energySedesQuery.isLoading || waterSedesQuery.isLoading}
       locations={selection.locations}
       ubicacion={selection.ubicacion}
@@ -212,7 +256,7 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
   } else if (failed.length > 0 && failed.length === queries.length) {
     body = <ErrorLine text="No se pudo cargar el histórico anual. Intenta de nuevo en unos minutos." onRetry={retryFailed} />
   } else if (queries.some((q) => q.isLoading)) {
-    body = <LoadingState text="Cargando histórico de luz y agua..." />
+    body = <LoadingState text={`Cargando histórico de ${servicesLabel.toLowerCase()}...`} />
   } else if (year == null) {
     body = <StateCard icon={CalendarRange} text="Todavía no hay ciclos de facturación para esta selección." />
   } else {
@@ -312,6 +356,7 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
               </span>
             ) : undefined,
           share: both && spendTotal && l.amountTotal != null ? { value: l.amountTotal / spendTotal, color: l.meta.color } : undefined,
+          action: l.resource === 'energy' ? mapLink : undefined,
           change:
             l.consumptionChange.months.length > 0
               ? { pct: l.consumptionChange.pct, label: versus(l.consumptionChange.months) }
@@ -483,13 +528,14 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
               previous: monthOf(l.prevYearData, detailMonth),
             }))}
             onMonthChange={set.month}
+            resourceAction={cycleLink}
           />
 
           {rankingRows.length > 1 && (
             <SedeRanking
               className={RANKING_AREA}
               title={`Gasto por sede · ${year}`}
-              description={`Luz y agua juntas en ${currencySymbol(commonCurrency!).trim()} · variación vs los mismos meses de ${year - 1}`}
+              description={`${both ? 'Luz y agua juntas' : lanes[0].meta.label} en ${currencySymbol(commonCurrency!).trim()} · variación vs los mismos meses de ${year - 1}`}
               rows={rankingRows.map((row) => ({
                 id: row.sedeId,
                 name: sedeName(row.sedeId),

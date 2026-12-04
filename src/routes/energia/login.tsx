@@ -26,7 +26,7 @@ export function LoginPage() {
       setAuth(data)
       identifyEnergyUser(data.user)
 
-      // Con energía habilitada se entra al Mapa de Red; si no, al primer módulo disponible.
+      // Primero el Dashboard General (cuánto se gasta); sin él, el Mapa de Red o el primer módulo.
       router.navigate({ to: getDefaultLandingUrl(data.user) })
     },
     onError: (err: Error) => {

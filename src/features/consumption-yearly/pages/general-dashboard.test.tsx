@@ -11,7 +11,11 @@ import { buildResponse, type MonthInput, type PeriodInput } from '../fixtures'
 import type { User } from '@/features/auth/types'
 
 vi.mock('@tanstack/react-router', () => ({
-  Link: ({ to, children }: { to: string; children: ReactNode }) => <a href={to}>{children}</a>,
+  // El href lleva la búsqueda, para ver a qué sede apunta el enlace al mapa.
+  Link: ({ to, search, children }: { to: string; search?: Record<string, string | undefined>; children: ReactNode }) => {
+    const query = new URLSearchParams(Object.entries(search ?? {}).filter((entry): entry is [string, string] => entry[1] != null)).toString()
+    return <a href={query ? `${to}?${query}` : to}>{children}</a>
+  },
   useRouterState: (opts?: { select?: (state: unknown) => unknown }) => {
     const state = { location: { pathname: '/energia/dashboard/general' } }
     return opts?.select ? opts.select(state) : state
@@ -232,5 +236,45 @@ describe('GeneralDashboardContent', () => {
     expect(await screen.findByRole('group', { name: 'Luz 2026' })).toHaveTextContent('S/1,750')
     expect(screen.getAllByRole('group', { name: 'Meses de 2026' })).toHaveLength(1)
     expect(waterHeadquartersApi.fetchWaterHeadquarters).not.toHaveBeenCalled()
+    // Los textos no hablan del agua
+    expect(screen.getByText('Luz mes a mes · Todas las sedes')).toBeInTheDocument()
+    expect(screen.getByText(/^Luz en S\/ · variación/)).toBeInTheDocument()
+  })
+
+  it('la luz lleva al Mapa de Red con las mismas sedes que se ven aquí', async () => {
+    mockApi()
+    const view = renderPage(<GeneralDashboardContent search={{}} onSearchChange={vi.fn()} />)
+
+    // Todas las sedes aquí → todas las sedes en el mapa
+    const luz = await screen.findByRole('group', { name: 'Luz 2026' })
+    expect(within(luz).getByRole('link', { name: /Ver dónde se consume/ })).toHaveAttribute(
+      'href',
+      '/energia/dashboard/mapa?sede=todas&periodo=mes'
+    )
+    // El agua no tiene mapa
+    expect(within(screen.getByRole('group', { name: 'Agua 2026' })).queryByRole('link')).not.toBeInTheDocument()
+
+    // Una sola sede a la vista (Arequipa es la única de su departamento): el mapa abre esa
+    view.unmount()
+    renderPage(<GeneralDashboardContent search={{ ubicacion: '4' }} onSearchChange={vi.fn()} />)
+    const luzArequipa = await screen.findByRole('group', { name: 'Luz 2026' })
+    expect(within(luzArequipa).getByRole('link', { name: /Ver dónde se consume/ })).toHaveAttribute(
+      'href',
+      '/energia/dashboard/mapa?sede=200&periodo=mes'
+    )
+  })
+
+  it('el detalle del mes abre ese ciclo en el mapa, con el costo de cada tablero', async () => {
+    mockApi()
+    renderPage(<GeneralDashboardContent search={{}} onSearchChange={vi.fn()} />)
+
+    // Febrero 2026 (el último con ciclo): del 1 al 28, en soles → capa Costo
+    const detail = await screen.findByRole('complementary', { name: 'Detalle de Febrero 2026' })
+    expect(within(detail).getByRole('link', { name: /Ver en qué tableros se gastó/ })).toHaveAttribute(
+      'href',
+      '/energia/dashboard/mapa?sede=todas&periodo=custom&desde=2026-02-01&hasta=2026-02-28&capa=costo'
+    )
+    // Solo la luz tiene tableros en el mapa
+    expect(within(detail).getAllByRole('link')).toHaveLength(1)
   })
 })
