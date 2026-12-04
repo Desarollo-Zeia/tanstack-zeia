@@ -4,11 +4,13 @@ import {
   chainOf,
   childrenOf,
   codeCandidates,
+  defaultBuildingPanel,
   findBuildingId,
   indexBuilding,
   locateInBuilding,
   measuredBy,
   normalizePanelCode,
+  resolveBuildingFocus,
   type BuildingLayout,
 } from './building-layout'
 import { EMPTY_NETWORK_MODEL, pointKey, type NetworkMapModel, type NetworkPanelNode, type NetworkPointNode } from './network-map'
@@ -184,6 +186,61 @@ describe('locateInBuilding', () => {
   it('con ?ubicar= manda el tablero de los planos, aunque esté escrito distinto', () => {
     expect(locateInBuilding(index, { kind: 'none' }, 'te p2.2')).toBe('TEP22')
     expect(locateInBuilding(index, { kind: 'none' }, 'NO-EXISTE')).toBeNull()
+  })
+})
+
+describe('defaultBuildingPanel', () => {
+  it('abre el primero de la sede que figura en los planos con su piso', () => {
+    const notInPlans = panelNode(1, 'Tablero Bombas Externas')
+    const general = panelNode(2, 'Tablero General TG-E1')
+    const index = indexBuilding(LAYOUT, modelOf([notInPlans, general]))
+    expect(defaultBuildingPanel(index, [notInPlans, general])?.id).toBe(2)
+  })
+
+  it('si ninguno figura en los planos, el primero; sin tableros, ninguno', () => {
+    const a = panelNode(1, 'Tablero Bombas Externas')
+    const index = indexBuilding(LAYOUT, modelOf([a]))
+    expect(defaultBuildingPanel(index, [a])?.id).toBe(1)
+    expect(defaultBuildingPanel(index, [])).toBeNull()
+  })
+})
+
+describe('resolveBuildingFocus', () => {
+  const point = pointNode(7, 70, 'Bomba de agua')
+  const panel = panelNode(7, 'TGN-2°PISO', [point])
+  const general = panelNode(5, 'TG-E1')
+  const panels = [general, panel]
+  const index = indexBuilding(LAYOUT, modelOf(panels))
+
+  it('sin nada elegido abre un tablero con medidor en su plano', () => {
+    expect(resolveBuildingFocus(index, panels, { kind: 'none' }, null, null)).toEqual({
+      panel: general,
+      isDefault: true,
+      locatedKey: 'TGE1',
+      floorId: null,
+    })
+  })
+
+  it('el tablero o el punto de la URL mandan sobre el de entrada', () => {
+    expect(resolveBuildingFocus(index, panels, { kind: 'panel', panel }, null, null)).toMatchObject({ panel, isDefault: false, locatedKey: 'TGN2P' })
+    expect(resolveBuildingFocus(index, panels, { kind: 'point', panel, point }, null, null)).toMatchObject({ panel, isDefault: false })
+  })
+
+  it('un tablero sin medidor ubicado o un piso abierto dejan la lista de pisos, sin tablero abierto', () => {
+    expect(resolveBuildingFocus(index, panels, { kind: 'none' }, 'TE-P2.2', null)).toEqual({
+      panel: null,
+      isDefault: false,
+      locatedKey: 'TEP22',
+      floorId: null,
+    })
+    expect(resolveBuildingFocus(index, panels, { kind: 'none' }, null, 'piso-2')).toMatchObject({ panel: null, floorId: 'piso-2' })
+    // Con el detalle de la sede abierto tampoco se elige un tablero por su cuenta
+    expect(resolveBuildingFocus(index, panels, { kind: 'sede' }, null, null)).toMatchObject({ panel: null, isDefault: false })
+  })
+
+  it('un piso o un código que no está en los planos no cuenta: abre el de entrada', () => {
+    expect(resolveBuildingFocus(index, panels, { kind: 'none' }, null, 'piso-99')).toMatchObject({ panel: general, isDefault: true })
+    expect(resolveBuildingFocus(index, panels, { kind: 'none' }, 'NO-EXISTE', null)).toMatchObject({ panel: general, isDefault: true })
   })
 })
 

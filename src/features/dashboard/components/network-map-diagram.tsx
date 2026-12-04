@@ -10,6 +10,7 @@ import {
   type NetworkSelection,
 } from '../lib/network-map'
 import { TONE_COLORS, type NetworkLayerView, type NodeView } from '../lib/network-layers'
+import { SEDE_DIAGRAM_LABELS, type NetworkDiagramLabels } from '../lib/network-diagram-labels'
 import {
   NETWORK_LAYOUT as L,
   branchPath,
@@ -50,22 +51,15 @@ type RowItem =
   | { kind: 'skeleton'; key: string }
   | { kind: 'message'; key: string; text: string; tone: 'muted' | 'warning' }
 
-function buildRows(panel: NetworkPanelNode, expanded: boolean): RowItem[] {
+function buildRows(panel: NetworkPanelNode, expanded: boolean, labels: NetworkDiagramLabels): RowItem[] {
   if (panel.status === 'loading') {
     return [0, 1, 2].map((i): RowItem => ({ kind: 'skeleton', key: `${panel.key}-skeleton-${i}` }))
   }
   if (panel.status === 'error') {
-    return [{ kind: 'message', key: `${panel.key}-error`, text: 'No se pudo cargar este tablero', tone: 'warning' }]
+    return [{ kind: 'message', key: `${panel.key}-error`, text: labels.columnError, tone: 'warning' }]
   }
   if (panel.points.length === 0) {
-    return [
-      {
-        kind: 'message',
-        key: `${panel.key}-empty`,
-        text: panel.mainMeterName ? 'Solo tiene medidor general' : 'Sin puntos de medición',
-        tone: 'muted',
-      },
-    ]
+    return [{ kind: 'message', key: `${panel.key}-empty`, text: labels.emptyColumn(panel), tone: 'muted' }]
   }
 
   // Solo se agrupa si oculta 2 o más puntos (no tiene sentido "+1 punto más").
@@ -136,6 +130,8 @@ interface NetworkMapDiagramProps {
    * (la vista Edificio dibuja así la red del tablero elegido, junto al plano).
    */
   showSede?: boolean
+  /** Nombres de cada nivel: una sede (por defecto) o todas las sedes juntas. */
+  labels?: NetworkDiagramLabels
 }
 
 /** Sin sede: los tableros empiezan arriba del todo. */
@@ -158,6 +154,7 @@ export function NetworkMapDiagram({
   onToggleCompare,
   onClearSelection,
   showSede = true,
+  labels = SEDE_DIAGRAM_LABELS,
 }: NetworkMapDiagramProps) {
   const [hovered, setHovered] = useState<NetworkSelection | null>(null)
   // Solo guarda lo que el usuario abrió o cerró a mano; si no, se decide solo.
@@ -181,9 +178,9 @@ export function NetworkMapDiagram({
           )
         })
         const expanded = expandedOverrides.get(panel.id) ?? autoExpand
-        return { panel, rows: buildRows(panel, expanded) }
+        return { panel, rows: buildRows(panel, expanded, labels) }
       }),
-    [model.panels, expandedOverrides, selection, view.points, compareColors]
+    [model.panels, expandedOverrides, selection, view.points, compareColors, labels]
   )
 
   const layout = useMemo(
@@ -244,7 +241,7 @@ export function NetworkMapDiagram({
         className="relative mx-auto"
         style={{ height: layout.height, minWidth: layout.minWidth, maxWidth: layout.maxWidth }}
         role="group"
-        aria-label={`Red eléctrica de la sede ${sedeName}`}
+        aria-label={labels.diagram(sedeName)}
         onMouseLeave={() => setHovered(null)}
       >
         {/* ── Conductores: tronco, barra principal y alimentadores ─────── */}
@@ -352,7 +349,8 @@ export function NetworkMapDiagram({
             onClick={() => onSelect({ kind: 'sede' })}
             onMouseEnter={() => setHovered(null)}
             aria-pressed={selection.kind === 'sede'}
-            aria-label={`Sede ${sedeName}: ${view.sede.value ? `${view.sede.value} ${view.sede.unit}` : 'cargando'}${view.sede.caption ? `, ${view.sede.caption}` : ''}`}
+            aria-label={`${labels.root} ${sedeName}: ${view.sede.value ? `${view.sede.value} ${view.sede.unit}` : 'cargando'}${view.sede.caption ? `, ${view.sede.caption}` : ''}${labels.rootHint ? `. ${labels.rootHint}` : ''}`}
+            title={labels.rootHint}
             className={cn(
               'network-node-in relative flex w-full items-center gap-3 rounded-xl bg-primary px-4 text-left text-white shadow-medium transition-shadow duration-300',
               'hover:shadow-glow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2',
@@ -369,8 +367,11 @@ export function NetworkMapDiagram({
               <Building2 className="h-5 w-5" />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block text-[10px] font-semibold uppercase tracking-[0.18em] text-white/75">
-                Sede · {periodShortLabel}
+              <span
+                className="block truncate text-[10px] font-semibold uppercase tracking-[0.18em] text-white/75"
+                title={`${labels.root} · ${periodShortLabel}`}
+              >
+                {labels.root} · {periodShortLabel}
               </span>
               <span className="block truncate text-base font-semibold leading-tight" title={sedeName}>
                 {sedeName}
@@ -461,7 +462,7 @@ export function NetworkMapDiagram({
                 onFocus={() => setHovered({ kind: 'panel', panelId: panel.id })}
                 onBlur={() => setHovered(null)}
                 aria-pressed={isPanelSelected}
-                aria-label={`Tablero ${panel.name}: ${pv.aria}`}
+                aria-label={`${labels.column} ${panel.name}: ${pv.aria}`}
                 className={cn(
                   'network-node-in absolute flex flex-col rounded-xl border bg-card px-4 pb-3 pt-3.5 text-left shadow-soft',
                   'transition-[box-shadow,border-color,opacity] duration-300',
@@ -498,7 +499,7 @@ export function NetworkMapDiagram({
                   </span>
                 )}
                 <span className="truncate text-[10px] font-semibold uppercase tracking-[0.14em] text-text-muted">
-                  Tablero{panel.typeLabel ? ` · ${panel.typeLabel}` : ''}
+                  {labels.column}{panel.typeLabel ? ` · ${panel.typeLabel}` : ''}
                 </span>
                 <span className="mt-1 truncate text-sm font-semibold text-foreground" title={panel.name}>
                   {panel.name}
@@ -600,7 +601,7 @@ export function NetworkMapDiagram({
                       style={{ ...rowStyle, opacity: lit ? 1 : 0.45 }}
                     >
                       {row.expanded ? <ChevronUp className="h-4 w-4 shrink-0" /> : <ChevronDown className="h-4 w-4 shrink-0" />}
-                      <span className="flex-1">{row.expanded ? 'Mostrar menos' : `+${row.hiddenCount} puntos más`}</span>
+                      <span className="flex-1">{row.expanded ? 'Mostrar menos' : labels.moreRows(row.hiddenCount)}</span>
                       {!row.expanded && view.showHiddenTotals && (
                         <span className="font-mono tabular-nums text-text-muted">{formatKwh(row.hiddenKwh)} kWh</span>
                       )}
@@ -628,7 +629,7 @@ export function NetworkMapDiagram({
                 }
 
                 const ariaLabel = !compareMode
-                  ? `Punto ${point.name}: ${rv.aria}`
+                  ? `${labels.row} ${point.name}: ${rv.aria}`
                   : !canCompare
                     ? `${point.name}: sin medición directa, no se puede comparar`
                     : isCompared

@@ -17,11 +17,13 @@ import {
 } from '@/features/dashboard/components/network-map-drawers'
 import { NetworkDayComparisonPanel } from '@/features/dashboard/components/network-day-comparison'
 import { NetworkComparePanel, NetworkCompareToggle, NetworkCompareTray } from '@/features/dashboard/components/network-compare'
+import { NetworkSedeComparePanel, NetworkSedeCompareToggle } from '@/features/dashboard/components/network-sede-compare'
 import { ModulesMenu } from '@/features/dashboard/components/modules-menu'
 import { ErrorNote, ToolbarSegmented } from '@/features/dashboard/components/network-map-ui'
 import { BuildingLocationInsight, NetworkBuildingView } from '@/features/dashboard/components/network-building'
 import { useMapaFilters, type MapaView } from '@/features/dashboard/hooks/use-mapa-filters'
 import { useNetworkMap } from '@/features/dashboard/hooks/use-network-map'
+import { useCompanyEnergyCost, useCompanyNetwork } from '@/features/dashboard/hooks/use-company-network'
 import {
   useNetworkDevices,
   useNetworkEnergyCost,
@@ -36,10 +38,13 @@ import {
   toDateKey,
   toNetworkSelection,
   type NetworkPointNode,
+  type NetworkSelection,
   type ResolvedNetworkSelection,
 } from '@/features/dashboard/lib/network-map'
 import { buildLayerView } from '@/features/dashboard/lib/network-layers'
-import { findBuildingId, indexBuilding, locateInBuilding } from '@/features/dashboard/lib/building-layout'
+import { buildCompanyLayerView } from '@/features/dashboard/lib/network-company'
+import { COMPANY_DIAGRAM_LABELS } from '@/features/dashboard/lib/network-diagram-labels'
+import { findBuildingId, indexBuilding, resolveBuildingFocus } from '@/features/dashboard/lib/building-layout'
 import { loadBuildingLayout } from '@/features/dashboard/data/buildings'
 import { getCycleLabel } from '@/features/dashboard/lib/billing-format'
 import { usePersistFilterSelection } from '@/hooks/use-persist-filter-selection'
@@ -73,10 +78,15 @@ const VIEW_OPTIONS: ReadonlyArray<{ value: MapaView; label: string; icon: Lucide
 /** La red del tablero elegido en el edificio no compara puntos. */
 const NO_COMPARE_COLORS: ReadonlyMap<number, string> = new Map()
 
+/** Con todas las sedes no se elige nada en el mapa: un clic baja a la sede o al tablero. */
+const NO_SELECTION: NetworkSelection = { kind: 'none' }
+const IGNORE = () => {}
+
 export function MapaPage() {
   const filters = useMapaFilters()
-  const { sedeId, currentHeadquarter, range, periodStatus, layer, selection, compareIds, today, setSelection } = filters
+  const { sedeId, currentHeadquarter, range, periodStatus, layer, selection, compareIds, today, setSelection, isAllSedes } = filters
   const todayKey = toDateKey(today)
+  const [detail, setDetail] = useState<NetworkDetailKind | null>(null)
 
   // Primero lo que se ve: el diagrama (consumo) y la capa elegida; lo demás espera su turno.
   const { model } = useNetworkMap(sedeId, range, todayKey)
@@ -84,11 +94,24 @@ export function MapaPage() {
   const unbalance = useNetworkUnbalance(sedeId, range, todayKey, layer === 'desbalance' ? 'high' : 'low')
   const cost = useNetworkEnergyCost(sedeId, range, todayKey, layer === 'costo' ? 'high' : 'normal')
 
+  // ─── Todas las sedes: lo más general (empresa → sedes → tableros) ────────
+  // Mismos datos que el mapa de cada sede: al entrar a una ya está cargada.
+  const company = useCompanyNetwork(filters.activeHeadquarters, range, todayKey, isAllSedes)
+  const companyCost = useCompanyEnergyCost(
+    filters.activeHeadquarters,
+    range,
+    todayKey,
+    layer === 'costo' || detail === 'sedes' ? 'high' : 'normal',
+    isAllSedes
+  )
+  const companyView = useMemo(() => buildCompanyLayerView(layer, company, companyCost), [layer, company, companyCost])
+
   const resolved = resolveNetworkSelection(selection, model)
 
   // ─── Vista Edificio (piloto): solo sedes con planos cargados en el frontend ──
   const { user } = useAuth()
   const companyNames = useMemo(() => (user?.companies ?? []).map((c) => c.name), [user])
+  const companyName = companyNames[0] ?? 'Tu empresa'
   const buildingId = findBuildingId(currentHeadquarter?.name, companyNames)
   const { data: buildingLayout } = useQuery({
     queryKey: ['building-layout', buildingId],
@@ -107,18 +130,35 @@ export function MapaPage() {
   const showBuilding =
     buildingId != null &&
     (filters.vista === 'edificio' || (filters.vista == null && resolved.kind === 'none' && compareIds.length === 0))
-  const locatedKey = buildingIndex ? locateInBuilding(buildingIndex, resolved, filters.ubicar) : null
-  // Tablero con medidor elegido en el edificio: su plano junto a su red (solo ese tablero y sus puntos).
-  const focusPanel = showBuilding && (resolved.kind === 'panel' || resolved.kind === 'point') ? resolved.panel : null
+  // Qué muestra el edificio. Sin nada elegido abre un tablero con medidor: nunca queda en "elige un tablero".
+  const building =
+    showBuilding && buildingIndex
+      ? resolveBuildingFocus(buildingIndex, model.panels, resolved, filters.ubicar, filters.piso)
+      : null
+  // Tablero con medidor en el edificio: su plano junto a su red (solo ese tablero y sus puntos).
+  // El elegido en la URL no espera a los planos: su detalle se ve mientras cargan.
+  const focusPanel =
+    building?.panel ?? (showBuilding && (resolved.kind === 'panel' || resolved.kind === 'point') ? resolved.panel : null)
+  // El tablero de entrada no está en la URL: se lleva al pasar a la red para que siga elegido.
+  const entryPanel: NetworkSelection | undefined =
+    building?.isDefault && building.panel ? { kind: 'panel', panelId: building.panel.id } : undefined
   const focusModel = focusPanel ? { ...model, panels: [focusPanel] } : null
   // Sus puntos ya se ven junto al plano: el detalle muestra el punto elegido o, si no, el primero.
   const focusPoint = focusPanel
-    ? resolved.kind === 'point'
+    ? resolved.kind === 'point' && resolved.panel.id === focusPanel.id
       ? resolved.point
       : (focusPanel.points.find((p) => p.id != null && !p.isOtherLoads) ?? null)
     : null
-  const shown: ResolvedNetworkSelection =
-    focusPanel && focusPoint ? { kind: 'point', panel: focusPanel, point: focusPoint } : resolved
+  const shown: ResolvedNetworkSelection = focusPanel
+    ? focusPoint
+      ? { kind: 'point', panel: focusPanel, point: focusPoint }
+      : { kind: 'panel', panel: focusPanel }
+    : resolved
+  // Lo que se elige dentro del edificio no cambia de vista (sin `vista` en la URL, elegir pasaría a la red).
+  const selectInView = useCallback(
+    (next: NetworkSelection) => setSelection(next, showBuilding ? 'edificio' : undefined),
+    [setSelection, showBuilding]
+  )
 
   // Sin nada elegido no hay panel de detalle: el mapa se ve solo.
   const inspected = shown.kind === 'none' ? null : shown
@@ -178,7 +218,6 @@ export function MapaPage() {
     filters.setCompareIds([])
   }
 
-  const [detail, setDetail] = useState<NetworkDetailKind | null>(null)
   const closeDetail = useCallback(() => setDetail(null), [])
   const closeInspector = useCallback(() => setSelection({ kind: 'none' }), [setSelection])
 
@@ -210,14 +249,43 @@ export function MapaPage() {
     filters.setSedeId(id)
   }
 
+  const handleAllSedes = () => {
+    setDetail(null)
+    setCompareModeOn(false)
+    filters.setAllSedes()
+  }
+
+  // «Comparar sedes» desde cualquier sede: sube a todas y abre la comparación.
+  const openSedeComparison = () => {
+    setCompareModeOn(false)
+    if (!isAllSedes) filters.setAllSedes()
+    setDetail('sedes')
+  }
+
+  // Desde todas las sedes, un tablero abre su detalle (en el edificio, si su sede tiene planos).
+  const openCompanyPanel = (targetSedeId: number, panelId: number) => {
+    const hq = filters.activeHeadquarters.find((h) => h.id === targetSedeId)
+    filters.openSede(targetSedeId, panelId, findBuildingId(hq?.name, companyNames) != null ? 'edificio' : undefined)
+  }
+
+  // Todas las sedes: arriba, la comparación; una sede, su red; un tablero, su detalle.
+  const handleCompanySelect = (next: NetworkSelection) => {
+    if (next.kind === 'sede') setDetail('sedes')
+    else if (next.kind === 'panel') filters.openSede(next.panelId)
+    else if (next.kind === 'point') {
+      const row = company.model.panels.find((c) => c.id === next.panelId)?.points.find((p) => p.key === next.pointKey)
+      if (row?.id != null) openCompanyPanel(next.panelId, row.id)
+    }
+  }
+
   // Las capas y el modo comparar solo tienen sentido con el mapa en pantalla.
   const showMap =
     !filters.isLoadingHeadquarters &&
     periodStatus === 'ready' &&
     range != null &&
-    currentHeadquarter != null &&
-    sedeId != null &&
-    model.panels.length > 0
+    (isAllSedes
+      ? company.model.panels.length > 0
+      : currentHeadquarter != null && sedeId != null && model.panels.length > 0)
 
   // Una sola barra compacta y en gris: lo primero que se ve y lo que resalta es el mapa.
   const toolbar = (
@@ -229,6 +297,8 @@ export function MapaPage() {
       <NetworkMapFilters
         headquarters={filters.headquarters}
         sedeId={sedeId}
+        canSeeAll={filters.canSeeAll}
+        isAllSedes={isAllSedes}
         periodo={filters.periodo}
         isLoading={filters.isLoadingHeadquarters}
         cycleAvailable={filters.cycleAvailable}
@@ -236,19 +306,26 @@ export function MapaPage() {
         customStart={filters.customStart}
         customEnd={filters.customEnd}
         onSedeChange={handleSedeChange}
+        onAllSedes={handleAllSedes}
         onPeriodoChange={filters.setPeriodo}
         onCustomRange={filters.setCustomRange}
       />
       {showMap && (
         <div className="flex flex-wrap items-center gap-2 lg:ml-auto">
-          {buildingId != null && (
-            <ToolbarSegmented label="Vista del mapa" options={VIEW_OPTIONS} value={showBuilding ? 'edificio' : 'red'} onChange={filters.setVista} />
+          {!isAllSedes && buildingId != null && (
+            <ToolbarSegmented
+              label="Vista del mapa"
+              options={VIEW_OPTIONS}
+              value={showBuilding ? 'edificio' : 'red'}
+              onChange={(value) => filters.setVista(value, value === 'red' ? entryPanel : undefined)}
+            />
           )}
           {/* Las capas pintan la red; en el edificio solo cuando se ve la red del tablero elegido */}
-          {(!showBuilding || focusPanel) && <NetworkLayerSwitch layer={layer} onChange={filters.setLayer} />}
-          {!showBuilding && (
+          {(isAllSedes || !showBuilding || focusPanel) && <NetworkLayerSwitch layer={layer} onChange={filters.setLayer} />}
+          {!isAllSedes && !showBuilding && (
             <NetworkCompareToggle active={isComparing} onToggle={isComparing ? exitCompare : () => setCompareModeOn(true)} />
           )}
+          {filters.canSeeAll && <NetworkSedeCompareToggle active={detail === 'sedes'} onClick={openSedeComparison} />}
         </div>
       )}
     </div>
@@ -266,6 +343,54 @@ export function MapaPage() {
         </CardContent>
       </Card>
     )
+  } else if (isAllSedes) {
+    body =
+      periodStatus === 'unavailable' ? (
+        <EmptyState
+          icon={<CalendarDays className="mx-auto h-12 w-12 text-text-muted/40" />}
+          text="Cada sede tiene su propio ciclo de facturación: elige una sede para ver el suyo."
+          action={{ label: 'Ver este mes', onClick: () => filters.setPeriodo('mes') }}
+        />
+      ) : periodStatus === 'pick' || !range ? (
+        <EmptyState
+          icon={<CalendarDays className="mx-auto h-12 w-12 text-text-muted/40" />}
+          text="Elige el rango de fechas en «Personalizado» para ver las sedes en ese período."
+        />
+      ) : company.model.panels.length === 0 ? (
+        <EmptyState icon={<Building2 className="mx-auto h-12 w-12 text-text-muted/40" />} text="No hay sedes activas para tu usuario" />
+      ) : (
+        <div className="rounded-xl border border-border/70 shadow-soft" style={CANVAS_STYLE}>
+          {companyView.error && (
+            <div className="px-4 pt-2">
+              <ErrorNote text={companyView.error} />
+            </div>
+          )}
+          <NetworkMapDiagram
+            sedeName={companyName}
+            periodShortLabel={range.shortLabel}
+            model={company.model}
+            view={companyView}
+            selection={NO_SELECTION}
+            compareMode={false}
+            compareColors={NO_COMPARE_COLORS}
+            canAddCompare={false}
+            onSelect={handleCompanySelect}
+            onToggleCompare={IGNORE}
+            onClearSelection={IGNORE}
+            labels={COMPANY_DIAGRAM_LABELS}
+          />
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5 px-4 pb-3">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <span className="text-[11px] font-medium text-text-secondary">{range.label}</span>
+              <NetworkLayerLegend layer={layer} />
+            </div>
+            <p className="inline-flex items-center gap-1.5 text-[11px] text-text-muted">
+              <MousePointerClick className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              Clic en una sede para ver su red, en un tablero para ver su detalle, o arriba para comparar las sedes
+            </p>
+          </div>
+        </div>
+      )
   } else if (!currentHeadquarter || sedeId == null) {
     body = <EmptyState icon={<Building2 className="mx-auto h-12 w-12 text-text-muted/40" />} text="No hay sedes disponibles para tu usuario" />
   } else if (periodStatus === 'unavailable') {
@@ -297,12 +422,13 @@ export function MapaPage() {
               </div>
             )}
             {showBuilding ? (
-              buildingIndex ? (
+              building && buildingIndex ? (
                 <NetworkBuildingView
                   index={buildingIndex}
                   networkPanels={model.panels}
-                  locatedKey={locatedKey}
+                  locatedKey={building.locatedKey}
                   focusPanel={focusPanel}
+                  floorId={building.floorId}
                   focusDiagram={
                     focusModel && focusPanel ? (
                       <NetworkMapDiagram
@@ -314,18 +440,17 @@ export function MapaPage() {
                         compareMode={false}
                         compareColors={NO_COMPARE_COLORS}
                         canAddCompare={false}
-                        onSelect={setSelection}
+                        onSelect={selectInView}
                         onToggleCompare={filters.toggleCompare}
                         // Fuera de los nodos: vuelve al tablero (no sale de él).
-                        onClearSelection={() => setSelection({ kind: 'panel', panelId: focusPanel.id })}
+                        onClearSelection={() => selectInView({ kind: 'panel', panelId: focusPanel.id })}
                         showSede={false}
                       />
                     ) : null
                   }
                   onSelectPanel={(panel) => filters.selectInBuilding({ kind: 'panel', panelId: panel.id })}
                   onLocate={filters.setLocate}
-                  onShowFullNetwork={() => filters.setVista('red')}
-                  onClearSelection={closeInspector}
+                  onOpenFloor={filters.setFloor}
                 />
               ) : (
                 <div className="flex h-[360px] flex-col items-center justify-center gap-3">
@@ -387,9 +512,9 @@ export function MapaPage() {
             cost={cost}
             devicesById={devicesById}
             compareIds={compareIds}
-            onSelect={setSelection}
+            onSelect={selectInView}
             // En el edificio no se compara: "Comparar con otros puntos" lleva a la red con el punto agregado.
-            onToggleCompare={focusPanel ? filters.compareInNetwork : filters.toggleCompare}
+            onToggleCompare={focusPanel ? (pointId) => filters.compareInNetwork(pointId, entryPanel) : filters.toggleCompare}
             onOpenDetail={setDetail}
             onClose={closeInspector}
             // En el edificio el detalle del punto acompaña al tablero elegido: no se cierra solo (ni con Esc).
@@ -404,7 +529,27 @@ export function MapaPage() {
 
   // ─── Detalle a pedido (sin salir del mapa) ────────────────────────────────
   let drawer: ReactNode = null
-  if (detail && range && sedeId != null && currentHeadquarter) {
+  if (detail === 'sedes') {
+    if (isAllSedes && range) {
+      drawer = (
+        <NetworkDrawer eyebrow={`Comparar sedes · ${range.label}`} title={companyName} onClose={closeDetail}>
+          <NetworkSedeComparePanel
+            company={company}
+            cost={companyCost}
+            range={range}
+            onOpenSede={(id) => {
+              setDetail(null)
+              filters.openSede(id)
+            }}
+            onOpenPanel={(targetSedeId, panelId) => {
+              setDetail(null)
+              openCompanyPanel(targetSedeId, panelId)
+            }}
+          />
+        </NetworkDrawer>
+      )
+    }
+  } else if (detail && range && sedeId != null && currentHeadquarter) {
     const point = shown.kind === 'point' && shown.point.id != null ? shown.point : null
     const panel = selectedPanel
 

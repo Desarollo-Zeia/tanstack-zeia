@@ -1,12 +1,13 @@
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowRight, ChevronRight, List, MapPin, Network, Search, X } from 'lucide-react'
+import { ArrowRight, ChevronRight, List, MapPin, Search, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { loadFloorPlan } from '../data/buildings'
 import {
   buildingPanelKey,
   chainOf,
   childrenOf,
+  defaultBuildingPanel,
   levelLabelOf,
   measuredBy,
   normalizePanelCode,
@@ -51,20 +52,23 @@ interface NetworkBuildingViewProps {
   /** Tablero con medidor elegido: en vez de la lista, su plano junto a su red (`focusDiagram`). */
   focusPanel: NetworkPanelNode | null
   focusDiagram: ReactNode
+  /** Piso abierto a mano (`?piso=`), sin tablero elegido. */
+  floorId: string | null
   /** Un tablero con medidor se elige: se ve su plano junto a su red. */
   onSelectPanel: (panel: NetworkPanelNode) => void
   /** Un tablero sin medidor solo se ubica en su plano. */
   onLocate: (code: string) => void
-  onShowFullNetwork: () => void
-  onClearSelection: () => void
+  /** Clic en el nombre de un piso: su plano, sin tablero elegido. */
+  onOpenFloor: (levelId: string) => void
 }
 
 /**
- * Vista Edificio, la entrada del Mapa de Red en las sedes con planos. Primero
- * la lista de pisos con sus tableros (resaltados los que mide la plataforma);
- * al elegir uno con medidor, la lista se oculta y quedan el plano de su piso y
- * su red (el tablero y los puntos de medición que salen de él), uno al lado del
- * otro. La lista vuelve con «Elegir otro tablero».
+ * Vista Edificio, la entrada del Mapa de Red en las sedes con planos. Se abre
+ * con un tablero con medidor elegido (el de la URL o `defaultBuildingPanel`):
+ * el plano de su piso y su red (el tablero y los puntos de medición que salen
+ * de él), uno al lado del otro. «Elegir otro tablero» abre a la izquierda la
+ * lista de pisos con sus tableros (resaltados los que mide la plataforma). La
+ * lista ocupa toda la vista al ubicar un tablero sin medidor o abrir un piso.
  */
 export function NetworkBuildingView({
   index,
@@ -72,14 +76,12 @@ export function NetworkBuildingView({
   locatedKey,
   focusPanel,
   focusDiagram,
+  floorId,
   onSelectPanel,
   onLocate,
-  onShowFullNetwork,
-  onClearSelection,
+  onOpenFloor,
 }: NetworkBuildingViewProps) {
   const { layout, measured } = index
-  // Piso abierto con un clic en su nombre (sin tablero elegido); si hay uno ubicado, manda su piso.
-  const [floorId, setFloorId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   // Con un tablero elegido, la lista de pisos se puede volver a abrir a la izquierda del plano.
   const [pickerOpen, setPickerOpen] = useState(false)
@@ -87,7 +89,13 @@ export function NetworkBuildingView({
   const located = locatedKey ? (index.panels.get(locatedKey) ?? null) : null
   const chain = useMemo(() => (locatedKey ? chainOf(index, locatedKey) : []), [index, locatedKey])
   const chainKeys = useMemo(() => new Set(chain.map(buildingPanelKey)), [chain])
-  const planLevelId = located ? located.level : floorId
+  // Sin tablero ubicado ni piso abierto (p. ej. con el detalle de la sede), el piso del tablero de entrada.
+  const defaultFloorId = useMemo(() => {
+    const panel = defaultBuildingPanel(index, networkPanels)
+    const key = panel ? index.codeByPanelId.get(panel.id) : undefined
+    return (key ? index.panels.get(key)?.level : null) ?? null
+  }, [index, networkPanels])
+  const planLevelId = located ? located.level : (floorId ?? defaultFloorId)
 
   const rows = useMemo((): LevelRow[] => {
     const byLevel = new Map<string, BuildingPanel[]>()
@@ -124,8 +132,8 @@ export function NetworkBuildingView({
     onSelectPanel(panel)
   }
   const openFloor = (levelId: string) => {
-    onClearSelection()
-    setFloorId(levelId)
+    setPickerOpen(false)
+    onOpenFloor(levelId)
   }
 
   const search = (
@@ -176,28 +184,18 @@ export function NetworkBuildingView({
               <span className="font-normal text-text-muted">· {located ? levelLabelOf(index, located) : 'no figura en los planos'}</span>
             </h2>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setPickerOpen((open) => !open)}
-              aria-expanded={pickerOpen}
-              className={cn(
-                'inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
-                pickerOpen ? 'bg-primary text-white' : 'bg-black/[0.05] text-text-secondary hover:text-foreground'
-              )}
-            >
-              {pickerOpen ? <X className="h-3.5 w-3.5" aria-hidden="true" /> : <List className="h-3.5 w-3.5" aria-hidden="true" />}
-              {pickerOpen ? 'Ocultar tableros' : 'Elegir otro tablero'}
-            </button>
-            <button
-              type="button"
-              onClick={onShowFullNetwork}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-black/[0.05] px-2.5 text-[13px] font-medium text-text-secondary transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-            >
-              <Network className="h-3.5 w-3.5" aria-hidden="true" />
-              Ver toda la red
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setPickerOpen((open) => !open)}
+            aria-expanded={pickerOpen}
+            className={cn(
+              'inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
+              pickerOpen ? 'bg-primary text-white' : 'bg-black/[0.05] text-text-secondary hover:text-foreground'
+            )}
+          >
+            {pickerOpen ? <X className="h-3.5 w-3.5" aria-hidden="true" /> : <List className="h-3.5 w-3.5" aria-hidden="true" />}
+            {pickerOpen ? 'Ocultar tableros' : 'Elegir otro tablero'}
+          </button>
         </div>
 
         <div

@@ -20,13 +20,15 @@ export interface KpiCardProps {
   change?: { pct: number | null; label: string } | null
   /** Lo que va abajo cuando no hay con qué comparar. */
   note?: ReactNode
+  /** Enlace al detalle de esta cifra (p. ej. la luz → el Mapa de Red). Va sobre la variación. */
+  action?: ReactNode
 }
 
 /**
  * Una cifra del año. Todas las tarjetas tienen las mismas filas (rótulo, cifra,
  * contexto y, abajo, la variación) para que queden alineadas en la fila.
  */
-function KpiCard({ label, icon: Icon, color, figure, context, share, change, note, index }: KpiCardProps & { index: number }) {
+function KpiCard({ label, icon: Icon, color, figure, context, share, change, note, action, index }: KpiCardProps & { index: number }) {
   const hasChange = change != null && change.pct != null && Number.isFinite(change.pct)
   return (
     <div
@@ -66,6 +68,8 @@ function KpiCard({ label, icon: Icon, color, figure, context, share, change, not
           />
         </div>
       )}
+
+      {action && <div className="mt-2.5">{action}</div>}
 
       <div className="mt-auto flex min-h-6 flex-wrap items-center gap-x-1.5 gap-y-1 pt-3 text-xs text-text-muted">
         {hasChange ? (

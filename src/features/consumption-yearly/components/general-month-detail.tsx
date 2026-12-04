@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { DetailRow } from '@/features/dashboard/components/network-map-ui'
 import type { ConsumptionYearlyMonth, Resource } from '../types'
 import { amountIn, isCurrentCycle, percentChange, type YearlyMetric } from '../lib/yearly-data'
@@ -21,6 +22,8 @@ interface GeneralMonthDetailProps {
   /** Moneda en la que se suman luz y agua (null: no se pueden sumar). */
   commonCurrency: string | null
   onMonthChange: (month: number) => void
+  /** Enlace al detalle de un servicio en ese ciclo (la luz → sus tableros en el Mapa de Red). */
+  resourceAction?: (resource: Resource, month: ConsumptionYearlyMonth) => ReactNode
   className?: string
 }
 
@@ -36,6 +39,7 @@ export function GeneralMonthDetail({
   metric,
   commonCurrency,
   onMonthChange,
+  resourceAction,
   className,
 }: GeneralMonthDetailProps) {
   // Gasto del mes sumando los servicios que tienen monto en la moneda común.
@@ -123,6 +127,7 @@ export function GeneralMonthDetail({
                   </div>
                 </dl>
                 <StatusTags reasons={r.data.partial_reasons} />
+                {resourceAction?.(r.resource, r.data)}
               </div>
             )}
           </DetailBlock>

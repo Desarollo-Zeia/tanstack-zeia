@@ -15,21 +15,24 @@ function shortParam(value: unknown, maxLength: number): string | undefined {
   return param && param.length <= maxLength ? param : undefined
 }
 
+// Todo es opcional: un enlace al mapa pasa solo lo que necesita (p. ej. la sede y el período).
 interface MapaSearch {
-  sede: string | undefined
-  periodo: NetworkPeriod | undefined
-  desde: string | undefined
-  hasta: string | undefined
-  capa: NetworkLayer | undefined
-  tablero: string | undefined
-  punto: string | undefined
-  comparar: string | undefined
-  /** Detalle de la sede abierto. Opcional: los enlaces al mapa no necesitan pasarlo. */
+  sede?: string
+  periodo?: NetworkPeriod
+  desde?: string
+  hasta?: string
+  capa?: NetworkLayer
+  tablero?: string
+  punto?: string
+  comparar?: string
+  /** Detalle de la sede abierto. */
   info?: typeof SEDE_INFO_PARAM
   /** Vista elegida a mano. Sin el parámetro: el edificio si la sede tiene planos y no hay nada elegido; si no, la red. */
   vista?: 'edificio' | 'red'
   /** Código de los planos de un tablero sin medidor ubicado en el edificio ("TE-P2.2"). */
   ubicar?: string
+  /** Piso abierto en el edificio sin un tablero elegido (id del nivel en los planos: "piso-2"). */
+  piso?: string
 }
 
 export const Route = createFileRoute('/energia/dashboard/mapa')({
@@ -46,5 +49,6 @@ export const Route = createFileRoute('/energia/dashboard/mapa')({
     info: search.info === SEDE_INFO_PARAM ? SEDE_INFO_PARAM : undefined,
     vista: search.vista === 'edificio' || search.vista === 'red' ? search.vista : undefined,
     ubicar: shortParam(search.ubicar, 40),
+    piso: shortParam(search.piso, 40),
   }),
 })

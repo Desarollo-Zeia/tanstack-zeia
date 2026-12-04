@@ -7,6 +7,7 @@ import {
   ENERGY_HOME_URL,
   GENERAL_DASHBOARD_URL,
   getResourceModuleUrls,
+  hasGeneralDashboard,
   normalizeModuleUrl,
 } from '@/features/auth/lib/modules'
 import { cn } from '@/lib/utils'
@@ -61,7 +62,7 @@ interface SidebarNavProps {
  */
 export function SidebarNav({ collapsed = false, className, onNavigate }: SidebarNavProps) {
   const { user } = useAuth()
-  const { resource, enabledResources } = useResource()
+  const { resource } = useResource()
   const currentPath = useRouterState({ select: (state) => state.location.pathname })
 
   const modules =
@@ -72,12 +73,11 @@ export function SidebarNav({ collapsed = false, className, onNavigate }: Sidebar
   // El Mapa de Red es el inicio de energía. Mientras el backend no lo envíe en
   // energy_modules se agrega aquí; si ya viene, no se duplica.
   const showMapLink = resource === 'energy' && !getResourceModuleUrls(user, 'energy').includes(ENERGY_HOME_URL)
-  // El Dashboard General junta luz y agua: solo para quien tiene los dos recursos.
-  // Tampoco viene del backend; si algún día llega en los módulos, no se duplica.
+  // El Dashboard General (cuánto se gasta en luz y agua) va primero, para todos los que tienen
+  // sus datos (`hasGeneralDashboard`), con uno o con los dos recursos. Tampoco viene del backend;
+  // si algún día llega en los módulos, no se duplica.
   const showGeneralLink =
-    enabledResources.includes('energy') &&
-    enabledResources.includes('water') &&
-    !getResourceModuleUrls(user, resource).includes(GENERAL_DASHBOARD_URL)
+    hasGeneralDashboard(user) && !getResourceModuleUrls(user, resource).includes(GENERAL_DASHBOARD_URL)
 
   return (
     <nav className={className}>

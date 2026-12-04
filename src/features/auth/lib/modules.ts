@@ -5,10 +5,13 @@ import { getEnabledResources, type Resource } from '@/features/auth/hooks/use-re
 export const ENERGY_HOME_URL = '/energia/dashboard/mapa'
 
 /**
- * Dashboard General (las sedes, luz y agua juntos). No pertenece a un recurso: el sidebar
- * lo muestra a quien tiene los dos y cambiar de recurso no saca de la página.
+ * Dashboard General (las sedes, luz y agua por año): lo primero que se ve tras el login.
+ * No pertenece a un recurso: cambiar de recurso no saca de la página.
  */
 export const GENERAL_DASHBOARD_URL = '/energia/dashboard/general'
+
+/** Consumo Tarifario. El backend lo exige para dar los montos de luz por año (sin él, 403). */
+const TARIFARIO_URL = '/energia/dashboard/tarifario'
 
 export function normalizeModuleUrl(url: string | null | undefined): string | null {
   if (!url) return null
@@ -53,8 +56,25 @@ export function getResourceHomeUrl(user: User | null, resource: Resource): strin
   return getFirstResourceModuleUrl(user, resource)
 }
 
-/** A dónde va el usuario después del login. */
+/**
+ * Quién tiene el Dashboard General: quien tiene agua, o luz con el Consumo Tarifario.
+ * Con luz sin ese módulo el backend no da los montos y la página quedaría sin datos.
+ */
+export function hasGeneralDashboard(user: User | null): boolean {
+  const resources = getEnabledResources(user)
+  if (resources.includes('water')) return true
+  return (
+    resources.includes('energy') &&
+    getResourceModuleUrls(user, 'energy').some((url) => url.replace(/\/+$/, '') === TARIFARIO_URL)
+  )
+}
+
+/**
+ * A dónde va el usuario después del login: primero el resumen de cuánto gasta (Dashboard
+ * General); el detalle, en el Mapa de Red y los módulos. Sin el resumen, el Mapa de Red.
+ */
 export function getDefaultLandingUrl(user: User): string {
+  if (hasGeneralDashboard(user)) return GENERAL_DASHBOARD_URL
   if (getEnabledResources(user).includes('energy')) return ENERGY_HOME_URL
   return (
     getFirstResourceModuleUrl(user, 'energy') ??

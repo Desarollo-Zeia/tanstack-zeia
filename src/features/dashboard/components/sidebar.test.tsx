@@ -74,7 +74,25 @@ describe('SidebarNav — Dashboard general', () => {
     expect(screen.queryByRole('link', { name: 'Mapa de Red' })).not.toBeInTheDocument()
   })
 
-  it('no aparece si el usuario tiene un solo recurso', () => {
+  it('aparece para quien tiene solo luz con el Consumo Tarifario (los montos de luz salen de ahí)', () => {
+    const user = mockUser({ is_user_water_monitoring: false })
+    user.energy_modules[0].children.push({ name: 'Consumo Tarifario', url: '/energia/dashboard/tarifario', icon: '' })
+    setSession(user)
+    render(<SidebarNav />)
+
+    const links = screen.getAllByRole('link')
+    expect(links[0]).toHaveTextContent('Dashboard general')
+    expect(screen.getByRole('link', { name: 'Mapa de Red' })).toBeInTheDocument()
+  })
+
+  it('aparece para quien tiene solo agua', () => {
+    setSession(mockUser({ is_user_energy_monitoring: false }), 'water')
+    render(<SidebarNav />)
+
+    expect(screen.getByRole('link', { name: 'Dashboard general' })).toBeInTheDocument()
+  })
+
+  it('no aparece con solo luz y sin el Consumo Tarifario: el backend no daría los montos', () => {
     setSession(mockUser({ is_user_water_monitoring: false }))
     render(<SidebarNav />)
 

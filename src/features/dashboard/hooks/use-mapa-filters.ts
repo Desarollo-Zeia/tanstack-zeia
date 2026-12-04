@@ -22,6 +22,7 @@ import {
   type NetworkSelection,
 } from '../lib/network-map'
 import { isNetworkLayer, type NetworkLayer } from '../lib/network-layers'
+import { ALL_SEDES_PARAM } from '../lib/network-company'
 
 /**
  * Estado del Mapa de Red, todo en la URL: sede, período, capa, elemento
@@ -44,17 +45,23 @@ export function useMapaFilters() {
     queryFn: fetchHeadquarters,
   })
   const headquarters = useMemo(() => headquartersData?.results ?? [], [headquartersData])
+  const activeHeadquarters = useMemo(() => headquarters.filter((h) => h.is_active), [headquarters])
 
-  const urlSedeId = typeof search.sede === 'string' ? Number(search.sede) : null
+  // De lo más general a lo más detallado: con más de una sede activa el mapa entra
+  // por todas las sedes (`?sede=todas` o sin sede); una sede de la URL manda.
+  const canSeeAll = activeHeadquarters.length > 1
+  const urlSedeId = typeof search.sede === 'string' && search.sede !== ALL_SEDES_PARAM ? Number(search.sede) : null
+  const urlSedeValid = urlSedeId != null && headquarters.some((h) => h.id === urlSedeId)
+  const isAllSedes = canSeeAll && !urlSedeValid
 
   // Sede efectiva derivada en render (sin escribir la URL en un efecto):
   // URL válida → última selección persistida → primera sede activa.
   const sedeId = useMemo(() => {
-    if (headquarters.length === 0) return null
-    if (urlSedeId != null && headquarters.some((h) => h.id === urlSedeId)) return urlSedeId
+    if (headquarters.length === 0 || isAllSedes) return null
+    if (urlSedeValid) return urlSedeId
     const fallback = headquarters.find((h) => h.is_active) ?? headquarters[0]
     return getPersistedFilterId('energy', 'sede', headquarters) ?? fallback.id
-  }, [headquarters, urlSedeId])
+  }, [headquarters, isAllSedes, urlSedeValid, urlSedeId])
 
   const currentHeadquarter = useMemo(
     () => headquarters.find((h) => h.id === sedeId) ?? null,
@@ -80,6 +87,8 @@ export function useMapaFilters() {
   const { range, periodStatus } = useMemo((): { range: NetworkPeriodRange | null; periodStatus: PeriodStatus } => {
     const todayStart = startOfDay(today)
     if (periodo === 'ciclo') {
+      // Cada sede tiene su ciclo de facturación: con todas juntas no hay uno solo.
+      if (isAllSedes) return { range: null, periodStatus: 'unavailable' }
       if (sedeId == null || isLoadingCycles) return { range: null, periodStatus: 'loading' }
       const start = currentCycle ? parseDateKey(currentCycle.start_date) : null
       const cycleEnd = currentCycle ? parseDateKey(currentCycle.end_date) : null
@@ -99,7 +108,7 @@ export function useMapaFilters() {
       return { range: buildPeriodRange(start, end, today, 'Personalizado'), periodStatus: 'ready' }
     }
     return { range: getPresetPeriodRange(periodo, today), periodStatus: 'ready' }
-  }, [periodo, today, sedeId, isLoadingCycles, currentCycle, search.desde, search.hasta])
+  }, [periodo, today, sedeId, isAllSedes, isLoadingCycles, currentCycle, search.desde, search.hasta])
 
   const layer: NetworkLayer = isNetworkLayer(search.capa) ? search.capa : 'consumo'
   const selection = useMemo(
@@ -110,6 +119,8 @@ export function useMapaFilters() {
   const vista: MapaView | null = search.vista === 'edificio' || search.vista === 'red' ? search.vista : null
   // Tablero de los planos sin medidor en la plataforma (los medidos se eligen como tablero o punto).
   const ubicar = search.ubicar ? search.ubicar : null
+  // Piso abierto en el edificio sin tablero elegido (se valida contra los planos en la página).
+  const piso = search.piso ? search.piso : null
 
   const setSedeId = useCallback(
     (id: number) => {
@@ -123,8 +134,51 @@ export function useMapaFilters() {
           info: undefined,
           comparar: undefined,
           ubicar: undefined,
+          piso: undefined,
           // La sede nueva arranca en su vista de entrada (el edificio, si tiene planos).
           vista: undefined,
+        }),
+        resetScroll: false,
+      })
+    },
+    [navigate]
+  )
+
+  // Subir a todas las sedes: lo elegido dentro de una sede no aplica.
+  const setAllSedes = useCallback(() => {
+    navigate({
+      search: (prev) => ({
+        ...prev,
+        sede: ALL_SEDES_PARAM,
+        tablero: undefined,
+        punto: undefined,
+        info: undefined,
+        comparar: undefined,
+        ubicar: undefined,
+        piso: undefined,
+        vista: undefined,
+        // Cada sede tiene su ciclo: con todas juntas se ve el período por defecto.
+        ...(prev.periodo === 'ciclo' ? { periodo: undefined } : {}),
+      }),
+      resetScroll: false,
+    })
+  }, [navigate])
+
+  // Bajar de todas las sedes a una (y, si se eligió, a uno de sus tableros). Es un
+  // paso nuevo en el historial: "atrás" vuelve a todas las sedes.
+  const openSede = useCallback(
+    (id: number, panelId?: number, vista?: MapaView) => {
+      navigate({
+        search: (prev) => ({
+          ...prev,
+          sede: String(id),
+          tablero: panelId != null ? String(panelId) : undefined,
+          punto: undefined,
+          info: undefined,
+          comparar: undefined,
+          ubicar: undefined,
+          piso: undefined,
+          vista,
         }),
         resetScroll: false,
       })
@@ -168,10 +222,17 @@ export function useMapaFilters() {
     [navigate]
   )
 
+  // `vista` fija la vista actual: en el edificio, elegir un punto o volver al tablero no pasa a la red.
   const setSelection = useCallback(
-    (next: NetworkSelection) => {
+    (next: NetworkSelection, vista?: MapaView) => {
       navigate({
-        search: (prev) => ({ ...prev, ...selectionToSearch(next), ubicar: undefined }),
+        search: (prev) => ({
+          ...prev,
+          ...selectionToSearch(next),
+          ubicar: undefined,
+          piso: undefined,
+          ...(vista ? { vista } : {}),
+        }),
         replace: true,
         resetScroll: false,
       })
@@ -179,10 +240,11 @@ export function useMapaFilters() {
     [navigate]
   )
 
+  // `carry`: lo que se veía sin estar en la URL (el tablero con que abre el edificio), para no perderlo al cambiar de vista.
   const setVista = useCallback(
-    (value: MapaView) => {
+    (value: MapaView, carry?: NetworkSelection) => {
       navigate({
-        search: (prev) => ({ ...prev, vista: value }),
+        search: (prev) => ({ ...prev, ...(carry ? selectionToSearch(carry) : {}), vista: value, piso: undefined }),
         replace: true,
         resetScroll: false,
       })
@@ -191,11 +253,11 @@ export function useMapaFilters() {
   )
 
   // Elegir un tablero en el edificio: el edificio pasa a mostrar su plano junto a su red.
-  // Es un paso nuevo en el historial: "atrás" vuelve a la lista de pisos.
+  // Es un paso nuevo en el historial: "atrás" vuelve a lo que se veía antes.
   const selectInBuilding = useCallback(
     (next: NetworkSelection) => {
       navigate({
-        search: (prev) => ({ ...prev, ...selectionToSearch(next), ubicar: undefined, vista: 'edificio' }),
+        search: (prev) => ({ ...prev, ...selectionToSearch(next), ubicar: undefined, piso: undefined, vista: 'edificio' }),
         resetScroll: false,
       })
     },
@@ -206,7 +268,27 @@ export function useMapaFilters() {
   const setLocate = useCallback(
     (code: string) => {
       navigate({
-        search: (prev) => ({ ...prev, tablero: undefined, punto: undefined, info: undefined, ubicar: code }),
+        search: (prev) => ({ ...prev, tablero: undefined, punto: undefined, info: undefined, piso: undefined, ubicar: code }),
+        replace: true,
+        resetScroll: false,
+      })
+    },
+    [navigate]
+  )
+
+  // Abrir el plano de un piso, sin tablero elegido (clic en el nombre del piso).
+  const setFloor = useCallback(
+    (levelId: string) => {
+      navigate({
+        search: (prev) => ({
+          ...prev,
+          tablero: undefined,
+          punto: undefined,
+          info: undefined,
+          ubicar: undefined,
+          piso: levelId,
+          vista: 'edificio',
+        }),
         replace: true,
         resetScroll: false,
       })
@@ -237,11 +319,12 @@ export function useMapaFilters() {
   )
 
   // Desde el edificio: agrega el punto a la comparación y pasa a la red, donde se compara.
+  // `carry`: el tablero con que abrió el edificio, si no estaba en la URL (la red lo deja elegido).
   const compareInNetwork = useCallback(
-    (pointId: number) => {
+    (pointId: number, carry?: NetworkSelection) => {
       const ids = compareIds.includes(pointId) ? compareIds : [...compareIds, pointId].slice(0, MAX_COMPARE_POINTS)
       navigate({
-        search: (prev) => ({ ...prev, comparar: ids.join(','), vista: 'red' }),
+        search: (prev) => ({ ...prev, ...(carry ? selectionToSearch(carry) : {}), comparar: ids.join(','), vista: 'red', piso: undefined }),
         resetScroll: false,
       })
     },
@@ -251,15 +334,20 @@ export function useMapaFilters() {
   return {
     today,
     headquarters,
+    activeHeadquarters,
     currentHeadquarter,
     sedeId,
+    /** Todas las sedes juntas (la entrada del mapa con más de una sede activa). */
+    isAllSedes,
+    /** Hay más de una sede activa: se pueden ver y comparar todas juntas. */
+    canSeeAll,
     isLoadingHeadquarters,
     periodo,
     range,
     periodStatus,
     currentCycle,
-    // Mientras cargan los ciclos se permite elegirlo; sin ciclo vigente, no.
-    cycleAvailable: isLoadingCycles || currentCycle != null,
+    // Mientras cargan los ciclos se permite elegirlo; sin ciclo vigente (o con todas las sedes), no.
+    cycleAvailable: !isAllSedes && (isLoadingCycles || currentCycle != null),
     customStart: periodo === 'custom' && search.desde ? parseDateKey(search.desde) : null,
     customEnd: periodo === 'custom' && search.hasta ? parseDateKey(search.hasta) : null,
     layer,
@@ -267,7 +355,10 @@ export function useMapaFilters() {
     compareIds,
     vista,
     ubicar,
+    piso,
     setSedeId,
+    setAllSedes,
+    openSede,
     setPeriodo,
     setCustomRange,
     setLayer,
@@ -277,6 +368,7 @@ export function useMapaFilters() {
     compareInNetwork,
     setVista,
     setLocate,
+    setFloor,
     selectInBuilding,
   }
 }

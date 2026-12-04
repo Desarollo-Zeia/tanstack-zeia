@@ -24,15 +24,18 @@ import type { UnbalanceRank } from './network-unbalance'
 
 export type NetworkLayer = 'consumo' | 'costo' | 'potencia' | 'desbalance'
 
+/**
+ * Capas que se pueden elegir. Por ahora el mapa se queda con lo que entiende
+ * cualquiera (cuánto se consume y cuánto cuesta): Potencia y Desbalance no se
+ * ofrecen ni se aceptan en la URL, pero su código sigue aquí para volver a sumarlas.
+ */
 export const NETWORK_LAYER_OPTIONS: ReadonlyArray<{ value: NetworkLayer; label: string }> = [
   { value: 'consumo', label: 'Consumo' },
   { value: 'costo', label: 'Costo' },
-  { value: 'potencia', label: 'Potencia' },
-  { value: 'desbalance', label: 'Desbalance' },
 ]
 
 export function isNetworkLayer(value: unknown): value is NetworkLayer {
-  return value === 'consumo' || value === 'costo' || value === 'potencia' || value === 'desbalance'
+  return NETWORK_LAYER_OPTIONS.some((option) => option.value === value)
 }
 
 export type NodeTone = 'flow' | 'peak' | 'warning' | 'idle'

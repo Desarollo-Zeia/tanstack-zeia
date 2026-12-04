@@ -38,7 +38,7 @@ import { ImbalancedEventsTable } from './imbalanced-events-table'
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Filler, Tooltip)
 
-export type NetworkDetailKind = 'lecturas' | 'curva' | 'eventos' | 'dias' | 'comparar'
+export type NetworkDetailKind = 'lecturas' | 'curva' | 'eventos' | 'dias' | 'comparar' | 'sedes'
 
 // ─── Contenedor ─────────────────────────────────────────────────────────────
 
