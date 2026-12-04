@@ -128,9 +128,14 @@ export function formatMoneyCompact(value: number, currency: string): string {
 
 /** "$0.081 por kWh" */
 export function formatPricePerKwh(cost: CurrencyCost): string | null {
+  return formatPricePerUnit(cost, 'kWh')
+}
+
+/** "$0.081 por kWh", "S/2.500 por m³": el precio medio en la unidad de la red. */
+export function formatPricePerUnit(cost: CurrencyCost, unit: string): string | null {
   if (cost.pricePerKwh == null) return null
   const symbol = CURRENCY_SYMBOLS[cost.currency] ?? `${cost.currency} `
-  return `${symbol}${cost.pricePerKwh.toLocaleString('es-PE', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} por kWh`
+  return `${symbol}${cost.pricePerKwh.toLocaleString('es-PE', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} por ${unit}`
 }
 
 /** Todas las monedas en una línea: "$1,235 + S/48.20". */

@@ -82,4 +82,9 @@ describe('parámetros de la URL', () => {
     expect(parseGeneralSearch({ mes: '9', ver: 'consumo' })).toMatchObject({ mes: '9', ver: 'consumo' })
     expect(parseGeneralSearch({ mes: '13', ver: 'kwh' })).toMatchObject({ mes: undefined, ver: undefined })
   })
+
+  it('la red del mapa solo puede ser la de agua; sin valor, la eléctrica', () => {
+    expect(parseGeneralSearch({ red: 'agua' }).red).toBe('agua')
+    expect(parseGeneralSearch({ red: 'luz' }).red).toBeUndefined()
+  })
 })

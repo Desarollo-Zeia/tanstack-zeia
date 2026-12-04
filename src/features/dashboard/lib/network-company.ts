@@ -1,6 +1,5 @@
 import {
   buildNetworkMap,
-  formatKwh,
   formatShare,
   pointKey,
   type NetworkMapModel,
@@ -11,6 +10,7 @@ import {
 } from './network-map'
 import { allocateEnergyCost, formatCostLine, formatMoneyCompact, type CurrencyCost } from './network-cost'
 import type { NetworkLayer, NetworkLayerView, NodeView } from './network-layers'
+import { ENERGY_NETWORK_TEXT, type NetworkResourceText } from './network-resource-text'
 
 /**
  * Todas las sedes en el Mapa de Red: el nivel más general, antes de entrar a una
@@ -53,7 +53,8 @@ export interface CompanyCostState {
 
 const pct = (part: number, whole: number) => (whole > 0 ? (part / whole) * 100 : 0)
 
-export function buildCompanyNetwork(inputs: CompanySedeInput[]): CompanyNetwork {
+/** Sin `text`, la red eléctrica (sedes → tableros); con la de agua, sedes → tuberías. */
+export function buildCompanyNetwork(inputs: CompanySedeInput[], text: NetworkResourceText = ENERGY_NETWORK_TEXT): CompanyNetwork {
   const sedes = inputs.map((s) => ({ id: s.id, name: s.name, model: buildNetworkMap(s.panels) }))
   const totalKwh = sedes.reduce((sum, s) => sum + s.model.totalKwh, 0)
   const isComplete = sedes.every((s) => s.model.isComplete)
@@ -93,7 +94,7 @@ export function buildCompanyNetwork(inputs: CompanySedeInput[]): CompanyNetwork 
       key: `sede-${sede.id}`,
       id: sede.id,
       name: sede.name,
-      typeLabel: `${panels.length} ${panels.length === 1 ? 'tablero' : 'tableros'}`,
+      typeLabel: `${panels.length} ${panels.length === 1 ? text.column.one : text.column.many}`,
       isSinglePhase: false,
       status,
       kwh: sede.model.totalKwh,
@@ -172,12 +173,13 @@ function panelStatuses(company: CompanyNetwork): Map<string, NetworkPanelStatus>
   return new Map(company.sedes.flatMap((s) => s.model.panels.map((p) => [pointKey(s.id, p.id), p.status] as const)))
 }
 
-function sedeCaption(company: CompanyNetwork): string {
+function sedeCaption(company: CompanyNetwork, text: NetworkResourceText): string {
   const sedes = company.model.panels.length
-  return `${sedes} ${sedes === 1 ? 'sede' : 'sedes'} · ${company.model.pointCount} ${company.model.pointCount === 1 ? 'tablero' : 'tableros'}`
+  const columns = company.model.pointCount
+  return `${sedes} ${sedes === 1 ? 'sede' : 'sedes'} · ${columns} ${columns === 1 ? text.column.one : text.column.many}`
 }
 
-function companyConsumption(company: CompanyNetwork): Omit<NetworkLayerView, 'layer'> {
+function companyConsumption(company: CompanyNetwork, text: NetworkResourceText): Omit<NetworkLayerView, 'layer'> {
   const panels = new Map<number, NodeView>()
   const points = new Map<string, NodeView>()
   const statuses = panelStatuses(company)
@@ -188,15 +190,15 @@ function companyConsumption(company: CompanyNetwork): Omit<NetworkLayerView, 'la
     else {
       const consuming = column.kwh > 0
       panels.set(column.id, {
-        value: formatKwh(column.kwh),
-        unit: 'kWh',
+        value: text.formatValue(column.kwh),
+        unit: text.unit,
         secondary: formatShare(column.shareOfSede),
         secondaryTone: 'muted',
         share: clamp01(column.shareOfSede / 100),
         tone: column.isPeak ? 'peak' : consuming ? 'flow' : 'idle',
         dashed: !consuming,
         badge: column.isPeak ? 'Mayor consumo' : null,
-        aria: `${formatKwh(column.kwh, true)} kWh, ${formatShare(column.shareOfSede)} del total de las sedes`,
+        aria: `${text.formatValue(column.kwh, true)} ${text.unit}, ${formatShare(column.shareOfSede)} del total de las sedes`,
       })
     }
     for (const row of column.points) {
@@ -207,15 +209,15 @@ function companyConsumption(company: CompanyNetwork): Omit<NetworkLayerView, 'la
       }
       const consuming = row.kwh > 0
       points.set(row.key, {
-        value: formatKwh(row.kwh),
-        unit: 'kWh',
+        value: text.formatValue(row.kwh),
+        unit: text.unit,
         secondary: formatShare(row.shareOfPanel),
         secondaryTone: 'muted',
         share: clamp01(row.shareOfPanel / 100),
         tone: !consuming ? 'idle' : row.isPeak ? 'peak' : 'flow',
         dashed: !consuming,
         badge: null,
-        aria: `${formatKwh(row.kwh, true)} kWh, ${formatShare(row.shareOfPanel)} de la sede`,
+        aria: `${text.formatValue(row.kwh, true)} ${text.unit}, ${formatShare(row.shareOfPanel)} de la sede`,
       })
     }
   }
@@ -224,9 +226,9 @@ function companyConsumption(company: CompanyNetwork): Omit<NetworkLayerView, 'la
     isLoading: !company.model.isComplete,
     error: null,
     sede: {
-      value: company.model.isComplete ? formatKwh(company.model.totalKwh) : null,
-      unit: 'kWh',
-      caption: sedeCaption(company),
+      value: company.model.isComplete ? text.formatValue(company.model.totalKwh) : null,
+      unit: text.unit,
+      caption: sedeCaption(company, text),
       badge: null,
     },
     panels,
@@ -238,8 +240,9 @@ function companyConsumption(company: CompanyNetwork): Omit<NetworkLayerView, 'la
 /**
  * La plata de todas las sedes: cada sede, sus cargos de energía del período (lo
  * mismo que muestra su mapa); cada tablero, sus kWh por el precio medio de su sede.
+ * En la red de agua, lo mismo con los cargos de agua y los m³ de cada tubería.
  */
-function companyCost(company: CompanyNetwork, cost: CompanyCostState): Omit<NetworkLayerView, 'layer'> {
+function companyCost(company: CompanyNetwork, cost: CompanyCostState, text: NetworkResourceText): Omit<NetworkLayerView, 'layer'> {
   const panels = new Map<number, NodeView>()
   const points = new Map<string, NodeView>()
   const statuses = panelStatuses(company)
@@ -284,7 +287,7 @@ function companyCost(company: CompanyNetwork, cost: CompanyCostState): Omit<Netw
         tone: isTop ? 'peak' : own.amount > 0 ? 'flow' : 'idle',
         dashed: own.amount <= 0,
         badge: isTop ? 'Mayor costo' : null,
-        aria: `${formatCostLine(costs)} en energía${comparable ? `, ${formatShare(share * 100)} del gasto de las sedes` : ''}`,
+        aria: `${formatCostLine(costs)} en ${text.spend}${comparable ? `, ${formatShare(share * 100)} del gasto de las sedes` : ''}`,
       })
     }
 
@@ -307,7 +310,7 @@ function companyCost(company: CompanyNetwork, cost: CompanyCostState): Omit<Netw
           tone: !spending ? 'idle' : row.key === topPanelKey ? 'peak' : 'flow',
           dashed: !spending,
           badge: null,
-          aria: `${formatCostLine(rowCost)} en energía, ${formatShare(row.shareOfPanel)} de la sede`,
+          aria: `${formatCostLine(rowCost)} en ${text.spend}, ${formatShare(row.shareOfPanel)} de la sede`,
         })
       }
     }
@@ -332,8 +335,8 @@ function companyCost(company: CompanyNetwork, cost: CompanyCostState): Omit<Netw
     error: everyFailed ? 'No se pudo calcular el costo de las sedes' : null,
     sede: {
       value: allLoaded && currency ? formatMoneyCompact(mainTotal, currency) : null,
-      unit: currency ? 'energía' : '',
-      caption: caption || (allLoaded ? (currency ? sedeCaption(company) : 'Sin tarifa configurada') : null),
+      unit: currency ? text.spend : '',
+      caption: caption || (allLoaded ? (currency ? sedeCaption(company, text) : 'Sin tarifa configurada') : null),
       badge: null,
     },
     panels,
@@ -342,9 +345,14 @@ function companyCost(company: CompanyNetwork, cost: CompanyCostState): Omit<Netw
   }
 }
 
-/** Las capas de todas las sedes. Solo hay consumo y costo (ver `NETWORK_LAYER_OPTIONS`). */
-export function buildCompanyLayerView(layer: NetworkLayer, company: CompanyNetwork, cost: CompanyCostState): NetworkLayerView {
-  return { layer, ...(layer === 'costo' ? companyCost(company, cost) : companyConsumption(company)) }
+/** Las capas de todas las sedes. Solo hay consumo y costo (ver `NETWORK_LAYER_OPTIONS`). Sin `text`, la red eléctrica. */
+export function buildCompanyLayerView(
+  layer: NetworkLayer,
+  company: CompanyNetwork,
+  cost: CompanyCostState,
+  text: NetworkResourceText = ENERGY_NETWORK_TEXT
+): NetworkLayerView {
+  return { layer, ...(layer === 'costo' ? companyCost(company, cost, text) : companyConsumption(company, text)) }
 }
 
 // ─── Comparar sedes ─────────────────────────────────────────────────────────

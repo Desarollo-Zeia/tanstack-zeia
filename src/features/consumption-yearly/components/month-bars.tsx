@@ -32,6 +32,8 @@ interface MonthBarsProps {
   showYearChange?: boolean
   /** Rotula los tramos de meses sin datos (en el dashboard general, una vez si se repiten). */
   showGapLabels?: boolean
+  /** Gráfica angosta (al lado del Mapa de Red): el monto encima de cada barra va más chico para que no se pise. */
+  compact?: boolean
 }
 
 /** Las barras más altas ocupan esta fracción del alto: el resto queda para los textos de encima. */
@@ -56,6 +58,7 @@ export function MonthBars({
   showMonthNames = true,
   showYearChange = true,
   showGapLabels = true,
+  compact = false,
 }: MonthBarsProps) {
   const max = Math.max(0, ...data.flatMap((d) => [d.value ?? 0, d.previous ?? 0]))
   const heightOf = (value: number) => (max > 0 ? (value / max) * 100 * BAR_ROOM : 0)
@@ -122,7 +125,11 @@ export function MonthBars({
                     {month === peakMonth && (
                       <span className="text-[9px] font-semibold uppercase tracking-wide text-danger">Más alto</span>
                     )}
-                    <span className="font-mono text-[11px] font-semibold tabular-nums text-foreground">{formatLabel(d.value!)}</span>
+                    <span
+                      className={cn('font-mono font-semibold tabular-nums text-foreground', compact ? 'text-[10px]' : 'text-[11px]')}
+                    >
+                      {formatLabel(d.value!)}
+                    </span>
                     {showYearChange && !d.inProgress && (
                       <DeltaText pct={percentChange(d.value, d.previous)} className="text-[10px]" />
                     )}

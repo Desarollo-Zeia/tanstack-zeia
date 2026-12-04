@@ -596,6 +596,8 @@ interface BillingCalculateResponse {
 > **Note:** `total_amount`/`currency` are only populated when all charges share a single currency; they are `null` for mixed-currency responses. `totals_by_currency` always carries the per-currency totals (e.g. `{ "USD": 9520.7, "PEN": 1072.67 }`).
 >
 > **Note:** `value` and the numeric fields of `details` can be `null` (e.g. a cycle without readings: `{ "value": null, "details": { "consumption": null, "unit": "kWh", "rate": 0.65, "rate_unit": "PEN/kWh" } }`). The UI shows `—` for the amount (`formatMoney`) and "Sin consumo registrado" for the detail line (`getChargeDetailLine`); a null `value` counts as 0 in the distribution bar. The same applies to `water/billing-calculate/` (`getWaterChargeDetailLine`, `formatWaterRate`).
+>
+> **Note:** Which tariff the backend uses (backend `build_billing_calculation`): when `start_date`/`end_date` are exactly the dates of one of the headquarter's billing cycles (or `billing_cycle_id` is sent instead of dates), it uses the tariff saved in that cycle, the same one behind the `consumption-yearly` totals; a current cycle is calculated up to today. Any other range uses the tariff configured today for the headquarter (`BillingActive` + `BillingData`). The Dashboard General's map asks each sede's whole cycle in one request (`loadCycleEnergyCharges` in `lib/network-data.ts`) so its costs match the chart; the Mapa de Red asks by parts (`loadEnergyCharges`) and gets today's tariff.
 
 ---
 

@@ -1,7 +1,6 @@
 import type { DeviceMeasurementPoint } from '../types'
 import {
   formatKw,
-  formatKwh,
   formatShare,
   type NetworkMapModel,
   type NetworkPanelNode,
@@ -11,10 +10,11 @@ import {
   allocateEnergyCost,
   formatCostLine,
   formatMoneyCompact,
-  formatPricePerKwh,
+  formatPricePerUnit,
   type CurrencyCost,
 } from './network-cost'
 import { formatPowerMoment, type PowerAnalysis, type PowerMoment } from './network-power'
+import { ENERGY_NETWORK_TEXT, type NetworkResourceText } from './network-resource-text'
 import type { UnbalanceRank } from './network-unbalance'
 
 /**
@@ -108,51 +108,51 @@ function clamp01(value: number): number {
 
 // ─── Consumo ────────────────────────────────────────────────────────────────
 
-function consumptionPanel(panel: NetworkPanelNode): NodeView {
+function consumptionPanel(panel: NetworkPanelNode, text: NetworkResourceText): NodeView {
   if (panel.status === 'loading') return NO_DATA('Cargando…', 'cargando consumo')
   if (panel.status === 'error') {
     return { ...NO_DATA('Sin datos para este período'), secondaryTone: 'warning', tone: 'warning' }
   }
   const consuming = panel.kwh > 0
   return {
-    value: formatKwh(panel.kwh),
-    unit: 'kWh',
+    value: text.formatValue(panel.kwh),
+    unit: text.unit,
     secondary: formatShare(panel.shareOfSede),
     secondaryTone: 'muted',
     share: clamp01(panel.shareOfSede / 100),
     tone: panel.isPeak ? 'peak' : consuming ? 'flow' : 'idle',
     dashed: !consuming,
     badge: panel.isPeak ? 'Mayor consumo' : null,
-    aria: `${formatKwh(panel.kwh, true)} kWh, ${formatShare(panel.shareOfSede)} de la sede`,
+    aria: `${text.formatValue(panel.kwh, true)} ${text.unit}, ${formatShare(panel.shareOfSede)} de la sede`,
   }
 }
 
-function consumptionPoint(point: NetworkPointNode): NodeView {
+function consumptionPoint(point: NetworkPointNode, text: NetworkResourceText): NodeView {
   const consuming = point.isActive && point.kwh > 0
   return {
-    value: formatKwh(point.kwh),
-    unit: 'kWh',
+    value: text.formatValue(point.kwh),
+    unit: text.unit,
     secondary: formatShare(point.shareOfPanel),
     secondaryTone: 'muted',
     share: clamp01(point.shareOfPanel / 100),
     tone: !consuming ? 'idle' : point.isPeak ? 'peak' : 'flow',
     dashed: !consuming || point.isOtherLoads,
     badge: null,
-    aria: `${formatKwh(point.kwh, true)} kWh, ${formatShare(point.shareOfPanel)} del tablero`,
+    aria: `${text.formatValue(point.kwh, true)} ${text.unit}, ${formatShare(point.shareOfPanel)} del ${text.column.one}`,
   }
 }
 
-function buildConsumption(model: NetworkMapModel): Omit<NetworkLayerView, 'layer'> {
+function buildConsumption(model: NetworkMapModel, text: NetworkResourceText): Omit<NetworkLayerView, 'layer'> {
   const panels = new Map<number, NodeView>()
   const points = new Map<string, NodeView>()
   for (const panel of model.panels) {
-    panels.set(panel.id, consumptionPanel(panel))
-    for (const point of panel.points) points.set(point.key, consumptionPoint(point))
+    panels.set(panel.id, consumptionPanel(panel, text))
+    for (const point of panel.points) points.set(point.key, consumptionPoint(point, text))
   }
   return {
     isLoading: !model.isComplete,
     error: null,
-    sede: { value: model.isComplete ? formatKwh(model.totalKwh) : null, unit: 'kWh', caption: null, badge: null },
+    sede: { value: model.isComplete ? text.formatValue(model.totalKwh) : null, unit: text.unit, caption: null, badge: null },
     panels,
     points,
     showHiddenTotals: true,
@@ -333,9 +333,10 @@ function buildUnbalance(model: NetworkMapModel, inputs: LayerInputs): Omit<Netwo
 /**
  * La plata sobre el mismo mapa: lo que le toca a cada elemento de los cargos de
  * energía (sus kWh por el precio medio del kWh de la sede). La moneda con más
- * importe va como cifra; las demás, al lado (nunca se suman entre monedas).
+ * importe va como cifra; las demás, al lado (nunca se suman entre monedas). En la
+ * red de agua es lo mismo con los m³ y los cargos de agua.
  */
-function buildCost(model: NetworkMapModel, inputs: LayerInputs): Omit<NetworkLayerView, 'layer'> {
+function buildCost(model: NetworkMapModel, inputs: LayerInputs, text: NetworkResourceText): Omit<NetworkLayerView, 'layer'> {
   const { sede: sedeCost, isLoading, isError } = inputs.cost
   const panels = new Map<number, NodeView>()
   const points = new Map<string, NodeView>()
@@ -372,7 +373,7 @@ function buildCost(model: NetworkMapModel, inputs: LayerInputs): Omit<NetworkLay
         tone: panel.isPeak ? 'peak' : spending ? 'flow' : 'idle',
         dashed: !spending,
         badge: panel.isPeak ? 'Mayor costo' : null,
-        aria: `${cost.line} en energía, ${formatShare(panel.shareOfSede)} de la sede`,
+        aria: `${cost.line} en ${text.spend}, ${formatShare(panel.shareOfSede)} de la sede`,
       })
     }
 
@@ -392,22 +393,22 @@ function buildCost(model: NetworkMapModel, inputs: LayerInputs): Omit<NetworkLay
         tone: !spending ? 'idle' : point.isPeak ? 'peak' : 'flow',
         dashed: !spending || point.isOtherLoads,
         badge: null,
-        aria: `${cost.line} en energía, ${formatShare(point.shareOfPanel)} del tablero`,
+        aria: `${cost.line} en ${text.spend}, ${formatShare(point.shareOfPanel)} del ${text.column.one}`,
       })
     }
   }
 
   const [main, ...others] = sedeCost
-  const price = main ? formatPricePerKwh(main) : null
+  const price = main ? formatPricePerUnit(main, text.unit) : null
   return {
     isLoading: waiting,
     error: isError ? 'No se pudo calcular el costo de la sede' : null,
     sede: {
       value: main && model.isComplete ? formatMoneyCompact(main.amount, main.currency) : null,
-      unit: main ? 'energía' : '',
+      unit: main ? text.spend : '',
       caption: main
         ? [others.length > 0 ? `+ ${formatCostLine(others)}` : null, price ? `≈ ${price}` : null].filter(Boolean).join(' · ') ||
-          'Cargos de energía'
+          `Cargos de ${text.spend}`
         : waiting
           ? null
           : emptyText,
@@ -419,14 +420,20 @@ function buildCost(model: NetworkMapModel, inputs: LayerInputs): Omit<NetworkLay
   }
 }
 
-export function buildLayerView(layer: NetworkLayer, model: NetworkMapModel, inputs: LayerInputs): NetworkLayerView {
+/** La capa de una sede. Sin `text`, la red eléctrica (la del Mapa de Red). */
+export function buildLayerView(
+  layer: NetworkLayer,
+  model: NetworkMapModel,
+  inputs: LayerInputs,
+  text: NetworkResourceText = ENERGY_NETWORK_TEXT
+): NetworkLayerView {
   const view =
     layer === 'potencia'
       ? buildPower(model, inputs)
       : layer === 'desbalance'
         ? buildUnbalance(model, inputs)
         : layer === 'costo'
-          ? buildCost(model, inputs)
-          : buildConsumption(model)
+          ? buildCost(model, inputs, text)
+          : buildConsumption(model, text)
   return { layer, ...view }
 }

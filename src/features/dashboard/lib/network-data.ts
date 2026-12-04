@@ -212,6 +212,26 @@ export function loadEnergyCharges(sedeId: number, start: string, end: string, ct
   })
 }
 
+/**
+ * Cargos de energía de un ciclo de facturación, en un solo pedido con sus fechas
+ * exactas. Con esas fechas `billing-calculate` usa la tarifa guardada en el ciclo,
+ * la misma con la que el backend calcula los totales de `consumption-yearly`; con
+ * cualquier otro rango (como los tramos de `loadEnergyCharges`) usa la tarifa
+ * configurada hoy en la sede. Un ciclo en curso se calcula hasta hoy.
+ */
+export function loadCycleEnergyCharges(
+  sedeId: number,
+  cycleStart: string,
+  cycleEnd: string,
+  ctx: Pick<MapFetchContext, 'priority' | 'signal'>
+): Promise<EnergyCharges> {
+  return scheduleMapRequest(
+    ctx.priority,
+    async () => extractEnergyCharges(await fetchBillingCalculate(sedeId, cycleStart, cycleEnd)),
+    ctx.signal
+  )
+}
+
 /** Top 3 de desbalance: no se puede armar por partes, se guarda si el período ya pasó. */
 export function loadSedeUnbalance(
   sedeId: number,

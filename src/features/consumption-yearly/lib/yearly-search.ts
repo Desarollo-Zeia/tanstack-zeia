@@ -13,10 +13,12 @@ export interface GeneralSearch {
   sede?: string
   /** Año (YYYY). Sin valor: el último año con ciclos. */
   anio?: string
-  /** Mes (1-12) del detalle. Sin valor: el último mes del año con ciclo. */
+  /** Mes (1-12) elegido en la gráfica: el Mapa de Red muestra ese mes. Sin valor: el año completo. */
   mes?: string
   /** Lo que muestran las barras: consumo (`consumo`). Sin valor: el gasto en la moneda principal. */
   ver?: 'monto' | 'consumo'
+  /** Red del Mapa de Red: la de agua (`agua`). Sin valor: la eléctrica. */
+  red?: 'agua'
 }
 
 // El parser de búsqueda convierte "?sede=67" escrito a mano en el número 67.
@@ -41,6 +43,7 @@ export function parseGeneralSearch(search: Record<string, unknown>): GeneralSear
     anio: anio && anio.length === 4 ? anio : undefined,
     mes: mes && Number(mes) <= 12 ? mes : undefined,
     ver: search.ver === 'monto' || search.ver === 'consumo' ? search.ver : undefined,
+    red: search.red === 'agua' ? 'agua' : undefined,
   }
 }
 

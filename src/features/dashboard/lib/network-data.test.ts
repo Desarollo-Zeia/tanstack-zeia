@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryStore, setPersistentStore } from '@/lib/persistent-cache'
-import type { ConsumptionDistributionResponse, ConsumptionResult, PowerGraphResponse } from '../types'
+import type { BillingCalculateResponse, ConsumptionDistributionResponse, ConsumptionResult, PowerGraphResponse } from '../types'
 import {
   OLD_TTL_MS,
   RECENT_TTL_MS,
   dayTtl,
+  loadCycleEnergyCharges,
   loadPanelConsumption,
   loadPointDay,
   mergeConsumption,
@@ -14,9 +15,11 @@ import {
 
 vi.mock('../api/consumption', () => ({ fetchConsumptionDistribution: vi.fn() }))
 vi.mock('../api/readings-graph-especific', () => ({ fetchReadingsGraphEspecific: vi.fn() }))
+vi.mock('../api/billing-calculate', () => ({ fetchBillingCalculate: vi.fn() }))
 
 const { fetchConsumptionDistribution } = await import('../api/consumption')
 const { fetchReadingsGraphEspecific } = await import('../api/readings-graph-especific')
+const { fetchBillingCalculate } = await import('../api/billing-calculate')
 
 const TODAY = '2026-11-29'
 
@@ -176,5 +179,34 @@ describe('loadPointDay', () => {
     await loadPointDay(67, 39, 80, TODAY, ctx)
 
     expect(fetchReadingsGraphEspecific).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('loadCycleEnergyCharges', () => {
+  beforeEach(() => vi.mocked(fetchBillingCalculate).mockReset())
+
+  it('pide el ciclo entero en un solo pedido, aunque siga en curso, y se queda con los cargos de energía', async () => {
+    const response: BillingCalculateResponse = {
+      headquarter_id: 67,
+      start_date: '2026-11-29',
+      end_date: '2026-12-28',
+      results: [
+        { code: 'energia_activa', name: 'Energía activa', value: 600, currency: 'PEN', details: { consumption: 1000, unit: 'kWh', rate: 0.6, rate_unit: 'PEN/kWh' } },
+        { code: 'cargo_fijo_mensual', name: 'Cargo fijo mensual', value: 5, currency: 'PEN', details: null },
+      ],
+      total_amount: 605,
+      currency: 'PEN',
+      totals_by_currency: { PEN: 605 },
+    }
+    vi.mocked(fetchBillingCalculate).mockResolvedValue(response)
+
+    // El ciclo va del 29 nov al 28 dic y hoy es 29 nov: igual se pide con sus fechas exactas
+    const charges = await loadCycleEnergyCharges(67, '2026-11-29', '2026-12-28', { priority: 'high' })
+
+    expect(fetchBillingCalculate).toHaveBeenCalledTimes(1)
+    expect(fetchBillingCalculate).toHaveBeenCalledWith(67, '2026-11-29', '2026-12-28')
+    expect(charges.charges).toEqual([
+      { code: 'energia_activa', name: 'Energía activa', currency: 'PEN', value: 600, consumptionKwh: 1000 },
+    ])
   })
 })

@@ -3,7 +3,6 @@ import { Building2, Check, ChevronDown, ChevronUp, TriangleAlert } from 'lucide-
 import { cn } from '@/lib/utils'
 import {
   MAX_COMPARE_POINTS,
-  formatKwh,
   type NetworkMapModel,
   type NetworkPanelNode,
   type NetworkPointNode,
@@ -11,6 +10,7 @@ import {
 } from '../lib/network-map'
 import { TONE_COLORS, type NetworkLayerView, type NodeView } from '../lib/network-layers'
 import { SEDE_DIAGRAM_LABELS, type NetworkDiagramLabels } from '../lib/network-diagram-labels'
+import { ENERGY_NETWORK_TEXT, type NetworkResourceText } from '../lib/network-resource-text'
 import {
   NETWORK_LAYOUT as L,
   branchPath,
@@ -132,6 +132,13 @@ interface NetworkMapDiagramProps {
   showSede?: boolean
   /** Nombres de cada nivel: una sede (por defecto) o todas las sedes juntas. */
   labels?: NetworkDiagramLabels
+  /**
+   * Ancho mínimo de cada columna antes de que el diagrama se desplace en horizontal.
+   * Por defecto, el del Mapa de Red; el mapa del Dashboard General, más angosto, usa menos.
+   */
+  minColumnWidth?: number
+  /** Unidad y palabras de la red: la eléctrica por defecto; el Dashboard General también dibuja la de agua. */
+  resourceText?: NetworkResourceText
 }
 
 /** Sin sede: los tableros empiezan arriba del todo. */
@@ -155,6 +162,8 @@ export function NetworkMapDiagram({
   onClearSelection,
   showSede = true,
   labels = SEDE_DIAGRAM_LABELS,
+  minColumnWidth,
+  resourceText = ENERGY_NETWORK_TEXT,
 }: NetworkMapDiagramProps) {
   const [hovered, setHovered] = useState<NetworkSelection | null>(null)
   // Solo guarda lo que el usuario abrió o cerró a mano; si no, se decide solo.
@@ -183,10 +192,13 @@ export function NetworkMapDiagram({
     [model.panels, expandedOverrides, selection, view.points, compareColors, labels]
   )
 
-  const layout = useMemo(
-    () => layoutNetworkMap(blocks.map((b) => ({ key: b.panel.key, rowCount: b.rows.length })), showSede ? L : PANELS_ONLY_LAYOUT),
-    [blocks, showSede]
-  )
+  const layout = useMemo(() => {
+    const base = showSede ? L : PANELS_ONLY_LAYOUT
+    return layoutNetworkMap(
+      blocks.map((b) => ({ key: b.panel.key, rowCount: b.rows.length })),
+      minColumnWidth != null ? { ...base, minColumnWidth } : base
+    )
+  }, [blocks, showSede, minColumnWidth])
 
   const setExpanded = (panelId: number, expanded: boolean) => {
     setExpandedOverrides((prev) => new Map(prev).set(panelId, expanded))
@@ -603,7 +615,9 @@ export function NetworkMapDiagram({
                       {row.expanded ? <ChevronUp className="h-4 w-4 shrink-0" /> : <ChevronDown className="h-4 w-4 shrink-0" />}
                       <span className="flex-1">{row.expanded ? 'Mostrar menos' : labels.moreRows(row.hiddenCount)}</span>
                       {!row.expanded && view.showHiddenTotals && (
-                        <span className="font-mono tabular-nums text-text-muted">{formatKwh(row.hiddenKwh)} kWh</span>
+                        <span className="font-mono tabular-nums text-text-muted">
+                          {resourceText.formatValue(row.hiddenKwh)} {resourceText.unit}
+                        </span>
                       )}
                     </button>
                   )

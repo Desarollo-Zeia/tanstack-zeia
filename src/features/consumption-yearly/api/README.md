@@ -75,6 +75,8 @@ interface ConsumptionYearlyResponse {
       periods?: Array<{            // solo con dos o más sedes, una por sede con ciclo ese mes
         headquarter_id: number
         headquarter_name: string | null
+        period_start: string       // el ciclo de esa sede (el Mapa de Red del dashboard pide cada sede con los suyos)
+        period_end: string
         consumption: number | null
         totals_by_currency: Record<string, number>
         is_current: boolean

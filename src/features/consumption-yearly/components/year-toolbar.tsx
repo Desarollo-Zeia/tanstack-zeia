@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Building2, MapPin } from 'lucide-react'
 import { ZeiaSelect } from '@/components/ui/select'
 import { ToolbarSegmented } from '@/features/dashboard/components/network-map-ui'
@@ -12,8 +13,10 @@ const ALL = ''
 const QUIET_TRIGGER = 'h-8 border-transparent bg-black/[0.05] text-[13px] hover:border-transparent hover:bg-black/[0.08]'
 
 interface YearToolbarProps {
+  /** Solo el título, sin subtítulo: el espacio es para la gráfica y el mapa. */
   title: string
-  subtitle: string
+  /** Va a la izquierda del título: el menú «Módulos» de las pantallas sin sidebar. */
+  leading?: ReactNode
   isLoading: boolean
   locations: LocationOption[]
   ubicacion: string | undefined
@@ -35,7 +38,7 @@ interface YearToolbarProps {
  */
 export function YearToolbar({
   title,
-  subtitle,
+  leading,
   isLoading,
   locations,
   ubicacion,
@@ -54,9 +57,10 @@ export function YearToolbar({
   return (
     // Si los filtros no entran al lado del título, bajan juntos a la línea de abajo.
     <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-      <div>
+      <div className="flex items-start gap-3">
+        {/* A la altura de la línea del título (mismo alto: 32 px) */}
+        {leading && <div className="shrink-0">{leading}</div>}
         <h1 className="text-2xl font-bold text-text-primary">{title}</h1>
-        <p className="text-text-secondary">{subtitle}</p>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">

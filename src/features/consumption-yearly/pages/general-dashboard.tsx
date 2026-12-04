@@ -1,26 +1,33 @@
-import { useCallback, useMemo, type ReactNode } from 'react'
+import { useMemo, type ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { ArrowRight, Building2, CalendarRange, Droplets, Flame, Wallet, Zap } from 'lucide-react'
+import { cn } from '@/lib/utils'
 import { DashboardShell } from '@/features/dashboard/components/shell'
+import { ModulesMenu } from '@/features/dashboard/components/modules-menu'
 import { ToolbarSegmented } from '@/features/dashboard/components/network-map-ui'
 import { useResource } from '@/features/auth/hooks/use-resource'
 import { ENERGY_HOME_URL } from '@/features/auth/lib/modules'
 import { ALL_SEDES_PARAM } from '@/features/dashboard/lib/network-company'
+import { fetchHeadquarters } from '@/features/dashboard/api/headquarters'
+import { fetchWaterHeadquarters } from '@/features/water/api/water-headquarters'
+import type { Headquarter } from '@/features/dashboard/types'
 import { usePersistFilterSelection } from '@/hooks/use-persist-filter-selection'
-import type { ConsumptionYearlyMonth, ConsumptionYearlyResponse, Resource, YearlySede } from '../types'
+import { useMinWidth } from '@/hooks/use-min-width'
+import type { ConsumptionYearlyResponse, Resource, YearlySede } from '../types'
 import { useYearlySedes } from '../hooks/use-yearly-sedes'
 import { useConsumptionYearly } from '../hooks/use-consumption-yearly'
 import { mergeYearlySedes, resolveSedeSelection } from '../lib/yearly-sedes'
+import { hasActivePanels } from '../lib/month-network'
+import { waterNetworkHeadquarters } from '../lib/water-network'
 import { paramToNumber, type GeneralSearch } from '../lib/yearly-search'
 import {
   amountIn,
-  buildSedeSeries,
   closedMonths,
   compareSameMonths,
   findYear,
   isCurrentCycle,
   isUnsettled,
-  lastMonthWithCycle,
   latestCalculatedAt,
   monthOf,
   monthlyAverage,
@@ -29,9 +36,7 @@ import {
   percentChange,
   pickMainCurrency,
   resolveYear,
-  sedeYearValues,
   yearValues,
-  type SedeSeries,
   type YearlyMetric,
 } from '../lib/yearly-data'
 import {
@@ -47,15 +52,15 @@ import {
   monthName,
   monthsLabel,
 } from '../lib/yearly-format'
-import { BODY_GRID, CHART_AREA, DETAIL_AREA, RANKING_AREA } from '../lib/yearly-layout'
+import { SIDE_BY_SIDE_GRID, SIDE_BY_SIDE_MIN_WIDTH } from '../lib/yearly-layout'
 import { YearToolbar } from '../components/year-toolbar'
 import { KpiRow, LoadingState, type KpiCardProps } from '../components/year-kpis'
 import { MonthBars } from '../components/month-bars'
-import { GeneralMonthDetail } from '../components/general-month-detail'
-import { SedeRanking } from '../components/sede-ranking'
+import { MonthNetworkBreakdown } from '../components/month-network-breakdown'
 import { ChartLegend, DeltaText, ErrorLine, SectionCard, StateCard } from '../components/year-ui'
 
 const NO_SEDES: YearlySede[] = []
+const NO_HEADQUARTERS: Headquarter[] = []
 const RESOURCE_ICON = { energy: Zap, water: Droplets } as const
 /** Color de lo que suma luz y agua (gasto total, promedio, detalle). */
 const TOTAL_COLOR = '#4D5A63'
@@ -68,7 +73,8 @@ export interface GeneralDashboardProps {
 /** Dashboard General: luz y agua de las sedes del usuario, por año (el Panel Dashboard, en cambio, es el detalle de tableros y puntos). */
 export function GeneralDashboardPage(props: GeneralDashboardProps) {
   return (
-    <DashboardShell>
+    // Sin sidebar, como el Mapa de Red: todo el ancho para la gráfica y el mapa; los módulos van en el menú «Módulos».
+    <DashboardShell showSidebar={false}>
       <GeneralDashboardContent {...props} />
     </DashboardShell>
   )
@@ -79,7 +85,6 @@ interface ResourceView {
   response: ConsumptionYearlyResponse
   unit: string
   currency: string | null
-  series: SedeSeries
 }
 
 /** Suma mes a mes de dos series (null solo si las dos lo son). */
@@ -90,10 +95,12 @@ function addMonths(a: Array<number | null>, b: Array<number | null>): Array<numb
 const EMPTY_MONTHS: Array<number | null> = Array(12).fill(null)
 
 export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashboardProps) {
+  // Con espacio, la gráfica y el Mapa de Red van uno al lado del otro.
+  const [contentRef, sideBySide] = useMinWidth<HTMLDivElement>(SIDE_BY_SIDE_MIN_WIDTH)
   const { enabledResources } = useResource()
   const hasEnergy = enabledResources.includes('energy')
   const hasWater = enabledResources.includes('water')
-  // Con un solo servicio los textos no hablan del otro ("Luz mes a mes", no "Luz y agua").
+  // Con un solo servicio los textos no hablan del otro ("Cargando histórico de luz...", no "de luz y agua").
   const servicesLabel = hasEnergy && hasWater ? 'Luz y agua' : hasWater ? 'Agua' : 'Luz'
 
   // ─── Sedes de los dos servicios (mismo id = misma sede) ───────────────────
@@ -119,6 +126,27 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
     return waterSedes.filter((s) => selected.has(s.id)).map((s) => s.id).sort((a, b) => a - b)
   }, [waterSedes, selection.ids])
 
+  // Las sedes de luz con sus tableros: es el mismo pedido (y caché) que la lista de sedes de arriba.
+  const { data: energyHeadquartersData } = useQuery({
+    queryKey: ['headquarters'],
+    queryFn: fetchHeadquarters,
+    enabled: hasEnergy,
+  })
+  const energyHeadquarters = energyHeadquartersData?.results ?? NO_HEADQUARTERS
+  // Las de agua con sus tuberías, con la forma de las de luz para dibujarlas igual.
+  const { data: waterHeadquartersData } = useQuery({
+    queryKey: ['water-headquarters'],
+    queryFn: fetchWaterHeadquarters,
+    enabled: hasWater,
+  })
+  const waterHeadquarters = useMemo(
+    () => (waterHeadquartersData ? waterNetworkHeadquarters(waterHeadquartersData.results) : NO_HEADQUARTERS),
+    [waterHeadquartersData]
+  )
+  // Sin tableros (o tuberías) con medidor en las sedes a la vista no hay Mapa de Red de ese servicio.
+  const hasEnergyNetwork = useMemo(() => hasActivePanels(energyHeadquarters, energyIds), [energyHeadquarters, energyIds])
+  const hasWaterNetwork = useMemo(() => hasActivePanels(waterHeadquarters, waterIds), [waterHeadquarters, waterIds])
+
   const energy = useConsumptionYearly('energy', {
     sedeIds: energyIds,
     probeSedeId: energySedes[0]?.id ?? null,
@@ -131,17 +159,11 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
   })
 
   const energyView = useMemo<ResourceView | null>(
-    () =>
-      energy.data
-        ? { resource: 'energy', response: energy.data, unit: energy.data.unit, currency: pickMainCurrency([energy.data]), series: buildSedeSeries(energy.data) }
-        : null,
+    () => (energy.data ? { resource: 'energy', response: energy.data, unit: energy.data.unit, currency: pickMainCurrency([energy.data]) } : null),
     [energy.data]
   )
   const waterView = useMemo<ResourceView | null>(
-    () =>
-      water.data
-        ? { resource: 'water', response: water.data, unit: water.data.unit, currency: pickMainCurrency([water.data]), series: buildSedeSeries(water.data) }
-        : null,
+    () => (water.data ? { resource: 'water', response: water.data, unit: water.data.unit, currency: pickMainCurrency([water.data]) } : null),
     [water.data]
   )
   const views = [energyView, waterView].filter((v): v is ResourceView => v != null)
@@ -151,17 +173,16 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
 
   const years = [...new Set(views.flatMap((v) => v.response.available_years))].sort((a, b) => a - b)
   const year = resolveYear(years, paramToNumber(search.anio))
-  const requestedMonth = paramToNumber(search.mes)
-
-  const sedeById = useMemo(() => new Map(allSedes.map((s) => [s.id, s])), [allSedes])
-  const sedeName = useCallback((id: number) => sedeById.get(id)?.name ?? `Sede ${id}`, [sedeById])
+  // El mes elegido en la gráfica; sin mes, el Mapa de Red muestra el año completo.
+  const selectedMonth = paramToNumber(search.mes)
 
   const set = {
     ubicacion: (value: string | undefined) => onSearchChange({ ubicacion: value, sede: undefined, mes: undefined }),
     sede: (id: number | null) => onSearchChange({ sede: id != null ? String(id) : undefined, mes: undefined }),
     year: (value: number) => onSearchChange({ anio: String(value), mes: undefined }),
     metric: (value: YearlyMetric) => onSearchChange({ ver: value === 'consumo' ? 'consumo' : undefined }),
-    month: (value: number) => onSearchChange({ mes: String(value) }),
+    // Otro clic en el mes elegido lo suelta: vuelve al año.
+    month: (value: number) => onSearchChange({ mes: value === selectedMonth ? undefined : String(value) }),
   }
 
   const queries = [hasEnergy ? energy : null, hasWater ? water : null].filter((q) => q != null)
@@ -197,30 +218,11 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
       <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
     </Link>
   ) : null
-  // El ciclo del mes elegido, tablero por tablero: responde "¿en qué se fue este monto?".
-  const cycleLink = (resource: Resource, month: ConsumptionYearlyMonth) =>
-    resource === 'energy' && month.period_start && month.period_end ? (
-      <Link
-        to={ENERGY_HOME_URL}
-        search={{
-          sede: mapScope,
-          periodo: 'custom',
-          desde: month.period_start,
-          hasta: month.period_end,
-          capa: metric === 'monto' ? 'costo' : undefined,
-        }}
-        title={`Mapa de Red${mapScopeName}: ${metric === 'monto' ? 'costo' : 'consumo'} de cada tablero en este ciclo`}
-        className={mapLinkClass}
-      >
-        {metric === 'monto' ? 'Ver en qué tableros se gastó' : 'Ver en qué tableros se consumió'}
-        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-      </Link>
-    ) : null
 
   const toolbar = (
     <YearToolbar
       title="Dashboard General"
-      subtitle={[`${servicesLabel} mes a mes`, scope].filter(Boolean).join(' · ')}
+      leading={<ModulesMenu />}
       isLoading={energySedesQuery.isLoading || waterSedesQuery.isLoading}
       locations={selection.locations}
       ubicacion={selection.ubicacion}
@@ -293,6 +295,8 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
     })
 
     const spend = lanes.reduce((acc, l) => addMonths(acc, l.amount), EMPTY_MONTHS)
+    // Solo la luz tiene tableros y solo el agua tuberías: cada una va a su Mapa de Red.
+    const energyLane = lanes.find((l) => l.resource === 'energy')
     const prevSpend = lanes.reduce((acc, l) => addMonths(acc, l.prevAmount), EMPTY_MONTHS)
     const spendTotal = lanes.some((l) => l.amountTotal != null)
       ? lanes.reduce((acc, l) => acc + (l.amountTotal ?? 0), 0)
@@ -395,37 +399,118 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
     )
     const hasPrevious = lanes.some((l) => l.previous.some((v) => v != null))
     const hasUnsettled = lanes.some((l) => Array.from({ length: 12 }, (_, i) => isUnsettled(monthOf(l.yearData, i + 1))).some(Boolean))
-    const lastMonth = Math.max(0, ...lanes.map((l) => lastMonthWithCycle(l.yearData) ?? 0))
-    const detailMonth =
-      requestedMonth != null && requestedMonth >= 1 && requestedMonth <= 12 ? requestedMonth : lastMonth > 0 ? lastMonth : 12
 
-    // Gasto por sede: luz + agua de cada sede en la moneda común (el único total que se puede sumar).
-    const rankingRows =
-      commonCurrency && selection.ids.length > 1
-        ? selection.ids
-            .map((sedeId) => {
-              const parts = views.map((v) => ({ view: v, values: sedeYearValues(v.series, sedeId, year, 'monto', commonCurrency) }))
-              const segments = parts.flatMap(({ view, values }) => {
-                const total = values.reduce<number>((a, b) => a + (b ?? 0), 0)
-                return values.some((v) => v != null)
-                  ? [{ value: total, color: RESOURCE_META[view.resource].color, label: `${RESOURCE_META[view.resource].label}: ${formatAmount(total, commonCurrency)}` }]
-                  : []
-              })
-              const total = segments.reduce((a, s) => a + s.value, 0)
-              // Para la variación, sin el ciclo vigente de la sede (va a medias).
-              const combined = views.reduce<Array<number | null>>(
-                (acc, v) => addMonths(acc, sedeYearValues(v.series, sedeId, year, 'monto', commonCurrency, true)),
-                EMPTY_MONTHS
-              )
-              const combinedPrev = views.reduce<Array<number | null>>(
-                (acc, v) => addMonths(acc, sedeYearValues(v.series, sedeId, year - 1, 'monto', commonCurrency)),
-                EMPTY_MONTHS
-              )
-              return { sedeId, segments, total, change: compareSameMonths(combined, combinedPrev).pct }
-            })
-            .filter((row) => row.segments.length > 0)
-            .sort((a, b) => b.total - a.total)
-        : []
+    // El Mapa de Red del mes elegido o, sin mes, del año: de luz o de agua (solo si las sedes a la vista tienen tableros o tuberías).
+    const waterLane = lanes.find((l) => l.resource === 'water')
+    const networks: Resource[] = [
+      hasEnergyNetwork && energyLane ? 'energy' : null,
+      hasWaterNetwork && waterLane ? 'water' : null,
+    ].filter((r): r is Resource => r != null)
+    const requestedNetwork: Resource = search.red === 'agua' ? 'water' : 'energy'
+    const network = networks.includes(requestedNetwork) ? requestedNetwork : (networks[0] ?? null)
+    const networkLane = network === 'water' ? waterLane : energyLane
+    const mapCard =
+      network && networkLane ? (
+        <MonthNetworkBreakdown
+          year={year}
+          monthNumber={selectedMonth}
+          resource={network}
+          yearData={networkLane.yearData}
+          sedeIds={network === 'water' ? waterIds : energyIds}
+          headquarters={network === 'water' ? waterHeadquarters : energyHeadquarters}
+          networkOptions={networks}
+          onNetworkChange={(value) => onSearchChange({ red: value === 'water' ? 'agua' : undefined })}
+          layer={metric === 'monto' ? 'costo' : 'consumo'}
+          scopeName={scope ?? 'Todas las sedes'}
+          // Bajar a una sede desde el mapa sin perder el mes (o el año) que se mira.
+          onOpenSede={(id) => onSearchChange({ sede: String(id), mes: selectedMonth != null ? String(selectedMonth) : undefined })}
+        />
+      ) : null
+    // Con espacio, la gráfica y el mapa van uno al lado del otro; si no, el mapa va debajo de la gráfica.
+    const besideMap = sideBySide && mapCard != null
+    const chartHint = !mapCard
+      ? undefined
+      : selectedMonth != null
+        ? `Otro clic en ${monthName(selectedMonth, 'title')} vuelve al año completo`
+        : 'Clic en un mes para ver su Mapa de Red'
+
+    const chartCard = (
+      <SectionCard
+        title={
+          <>
+            {metric === 'monto' ? 'Gasto' : 'Consumo'} por mes <span className="font-normal text-text-muted">· {year}</span>
+          </>
+        }
+        description={both ? 'Cada servicio tiene su propia escala' : undefined}
+        actions={
+          <ToolbarSegmented
+            label="Ver"
+            options={[
+              { value: 'monto', label: commonCurrency ? currencySymbol(commonCurrency).trim() : 'Monto', disabled: !commonCurrency },
+              { value: 'consumo', label: 'Consumo' },
+            ]}
+            value={metric}
+            onChange={set.metric}
+          />
+        }
+      >
+        <div className="space-y-2 px-3 pt-4 sm:px-5">
+          {lanes.map((lane, index) => {
+            const Icon = RESOURCE_ICON[lane.resource]
+            // Si el servicio de arriba tiene los mismos meses vacíos, el rótulo del hueco no se repite.
+            const isEmpty = (l: typeof lane) => l.current.map((v, i) => v == null && l.previous[i] == null).join()
+            const sameGapsAsAbove = index > 0 && isEmpty(lanes[index - 1]) === isEmpty(lane)
+            return (
+              // Al lado del mapa la gráfica es más angosta: el nombre del servicio va encima de sus barras.
+              <div key={lane.resource} className={besideMap ? 'space-y-1' : 'flex items-end gap-3'}>
+                <div className={besideMap ? 'flex flex-wrap items-baseline gap-x-2' : 'w-24 shrink-0 pb-8 sm:w-32'}>
+                  <p className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                    <Icon className="h-4 w-4" style={{ color: lane.meta.color }} aria-hidden="true" />
+                    {lane.meta.label}
+                  </p>
+                  <p className={cn('font-mono text-xs tabular-nums text-text-secondary', !besideMap && 'mt-0.5')}>
+                    {lane.format(metric === 'monto' ? lane.amountTotal : lane.consumptionTotal)}
+                  </p>
+                  {lane.change.months.length > 0 && <DeltaText pct={lane.change.pct} className="text-[11px]" />}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <MonthBars
+                    data={lane.current.map((value, i) => ({
+                      value,
+                      previous: lane.previous[i],
+                      unsettled: isUnsettled(monthOf(lane.yearData, i + 1)),
+                      inProgress: isCurrentCycle(monthOf(lane.yearData, i + 1)),
+                    }))}
+                    year={year}
+                    color={lane.meta.color}
+                    formatLabel={(value) =>
+                      metric === 'monto' ? formatCompactAmount(value, commonCurrency) : formatCompact(value)
+                    }
+                    formatFull={(value) => `${lane.meta.label}: ${lane.format(value)}`}
+                    selectedMonth={selectedMonth}
+                    peakMonth={peakMonth(lane.current)}
+                    onSelect={set.month}
+                    height={150}
+                    showMonthNames={index === lanes.length - 1}
+                    showGapLabels={!sameGapsAsAbove}
+                    compact={besideMap}
+                  />
+                </div>
+              </div>
+            )
+          })}
+        </div>
+        <ChartLegend
+          legend={[
+            ...lanes.map((l) => ({ kind: 'bar' as const, label: l.meta.label, color: l.meta.color })),
+            ...(hasPrevious ? [{ kind: 'previous' as const, label: `${year - 1}, mismo mes` }] : []),
+            ...(hasUnsettled ? [{ kind: 'unsettled' as const, label: 'Puede cambiar', color: '#88939B' }] : []),
+          ]}
+          notes={updated ? [`Actualizado: ${updated}`] : []}
+          hint={chartHint}
+        />
+      </SectionCard>
+    )
 
     body = (
       <div className="space-y-4">
@@ -438,122 +523,17 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
 
         <KpiRow cards={cards} />
 
-        <div className={BODY_GRID}>
-          <SectionCard
-            className={CHART_AREA}
-            title={
-              <>
-                {metric === 'monto' ? 'Gasto' : 'Consumo'} por mes <span className="font-normal text-text-muted">· {year}</span>
-              </>
-            }
-            description={both ? 'Cada servicio tiene su propia escala' : undefined}
-            actions={
-              <ToolbarSegmented
-                label="Ver"
-                options={[
-                  { value: 'monto', label: commonCurrency ? currencySymbol(commonCurrency).trim() : 'Monto', disabled: !commonCurrency },
-                  { value: 'consumo', label: 'Consumo' },
-                ]}
-                value={metric}
-                onChange={set.metric}
-              />
-            }
-          >
-            <div className="space-y-2 px-3 pt-4 sm:px-5">
-              {lanes.map((lane, index) => {
-                const Icon = RESOURCE_ICON[lane.resource]
-                // Si el servicio de arriba tiene los mismos meses vacíos, el rótulo del hueco no se repite.
-                const isEmpty = (l: typeof lane) => l.current.map((v, i) => v == null && l.previous[i] == null).join()
-                const sameGapsAsAbove = index > 0 && isEmpty(lanes[index - 1]) === isEmpty(lane)
-                return (
-                  <div key={lane.resource} className="flex items-end gap-3">
-                    <div className="w-24 shrink-0 pb-8 sm:w-32">
-                      <p className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-                        <Icon className="h-4 w-4" style={{ color: lane.meta.color }} aria-hidden="true" />
-                        {lane.meta.label}
-                      </p>
-                      <p className="mt-0.5 font-mono text-xs tabular-nums text-text-secondary">
-                        {lane.format(metric === 'monto' ? lane.amountTotal : lane.consumptionTotal)}
-                      </p>
-                      {lane.change.months.length > 0 && <DeltaText pct={lane.change.pct} className="text-[11px]" />}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <MonthBars
-                        data={lane.current.map((value, i) => ({
-                          value,
-                          previous: lane.previous[i],
-                          unsettled: isUnsettled(monthOf(lane.yearData, i + 1)),
-                          inProgress: isCurrentCycle(monthOf(lane.yearData, i + 1)),
-                        }))}
-                        year={year}
-                        color={lane.meta.color}
-                        formatLabel={(value) =>
-                          metric === 'monto' ? formatCompactAmount(value, commonCurrency) : formatCompact(value)
-                        }
-                        formatFull={(value) => `${lane.meta.label}: ${lane.format(value)}`}
-                        selectedMonth={detailMonth}
-                        peakMonth={peakMonth(lane.current)}
-                        onSelect={set.month}
-                        height={150}
-                        showMonthNames={index === lanes.length - 1}
-                        showGapLabels={!sameGapsAsAbove}
-                      />
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-            <ChartLegend
-              legend={[
-                ...lanes.map((l) => ({ kind: 'bar' as const, label: l.meta.label, color: l.meta.color })),
-                ...(hasPrevious ? [{ kind: 'previous' as const, label: `${year - 1}, mismo mes` }] : []),
-                ...(hasUnsettled ? [{ kind: 'unsettled' as const, label: 'Puede cambiar', color: '#88939B' }] : []),
-              ]}
-              notes={updated ? [`Actualizado: ${updated}`] : []}
-              hint="Clic en un mes para ver su detalle"
-            />
-          </SectionCard>
-
-          <GeneralMonthDetail
-            className={DETAIL_AREA}
-            year={year}
-            month={detailMonth}
-            metric={metric}
-            commonCurrency={commonCurrency}
-            resources={lanes.map((l) => ({
-              resource: l.resource,
-              unit: l.unit,
-              currency: metric === 'monto' ? commonCurrency : l.currency,
-              data: monthOf(l.yearData, detailMonth),
-              previous: monthOf(l.prevYearData, detailMonth),
-            }))}
-            onMonthChange={set.month}
-            resourceAction={cycleLink}
-          />
-
-          {rankingRows.length > 1 && (
-            <SedeRanking
-              className={RANKING_AREA}
-              title={`Gasto por sede · ${year}`}
-              description={`${both ? 'Luz y agua juntas' : lanes[0].meta.label} en ${currencySymbol(commonCurrency!).trim()} · variación vs los mismos meses de ${year - 1}`}
-              rows={rankingRows.map((row) => ({
-                id: row.sedeId,
-                name: sedeName(row.sedeId),
-                segments: row.segments,
-                total: row.total,
-                totalLabel: formatAmount(row.total, commonCurrency),
-                change: row.change,
-              }))}
-              onSelect={(id) => set.sede(id)}
-            />
-          )}
+        {/* Con espacio, la gráfica del año y el Mapa de Red (del mes elegido o del año) uno al lado del otro; si no, uno debajo del otro */}
+        <div className={besideMap ? SIDE_BY_SIDE_GRID : 'space-y-4'}>
+          {chartCard}
+          {mapCard}
         </div>
       </div>
     )
   }
 
   return (
-    <div className="space-y-5">
+    <div ref={contentRef} className="space-y-5">
       {toolbar}
       {body}
     </div>

@@ -1,5 +1,6 @@
 import { Banknote, Gauge, Scale, Zap, type LucideIcon } from 'lucide-react'
 import { NETWORK_LAYER_OPTIONS, TONE_COLORS, type NetworkLayer } from '../lib/network-layers'
+import { ENERGY_NETWORK_TEXT, type NetworkResourceText } from '../lib/network-resource-text'
 import { ToolbarSegmented } from './network-map-ui'
 
 const LAYER_ICONS: Record<NetworkLayer, LucideIcon> = {
@@ -45,8 +46,11 @@ function Dot({ color }: { color: string }) {
   return <span className="h-2 w-2 rounded-full" style={{ backgroundColor: color }} aria-hidden="true" />
 }
 
-/** Leyenda de la capa: va al pie del mapa, en gris y pequeña, para no competir con él. */
-export function NetworkLayerLegend({ layer }: { layer: NetworkLayer }) {
+/**
+ * Leyenda de la capa: va al pie del mapa, en gris y pequeña, para no competir con él.
+ * Sin `text`, la de la red eléctrica; el Dashboard General también la usa para la de agua.
+ */
+export function NetworkLayerLegend({ layer, text = ENERGY_NETWORK_TEXT }: { layer: NetworkLayer; text?: NetworkResourceText }) {
   const items =
     layer === 'potencia'
       ? [
@@ -66,10 +70,10 @@ export function NetworkLayerLegend({ layer }: { layer: NetworkLayer }) {
               { sample: <LineSample color={TONE_COLORS.flow} />, label: 'Más grosor, más plata' },
               { sample: <Dot color={TONE_COLORS.peak} />, label: 'Mayor costo' },
               { sample: <LineSample color={TONE_COLORS.idle} dashed />, label: 'Sin consumo o sin tarifa' },
-              { sample: null, label: 'Estimado: sus kWh × el precio medio de la energía de la sede' },
+              { sample: null, label: `Estimado: sus ${text.unit} × el precio medio ${text.spendOf} de la sede` },
             ]
           : [
-              { sample: <LineSample color={TONE_COLORS.flow} />, label: 'Más grosor, más energía' },
+              { sample: <LineSample color={TONE_COLORS.flow} />, label: text.flowLegend },
               { sample: <Dot color={TONE_COLORS.peak} />, label: 'Mayor consumo' },
               { sample: <LineSample color={TONE_COLORS.idle} dashed />, label: 'Sin consumo o sin datos' },
             ]
