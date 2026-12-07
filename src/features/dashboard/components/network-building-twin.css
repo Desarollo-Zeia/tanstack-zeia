@@ -1,0 +1,95 @@
+/*
+ * Gemelo del edificio (vista Edificio del Mapa de Red), con la paleta de toda
+ * la web: sólidos blancos con caras en los grises cálidos del borde (#E8E8E3),
+ * aristas en el gris del texto secundario y la energía en el celeste de la
+ * marca. Clases de los sólidos adaptadas de zeia-copilot-hackcis-2026 (iso.css,
+ * licencia MIT, ver lib/iso-kit.ts).
+ */
+.twin {
+  --iso-paper: #ffffff;
+  --iso-face: #ffffff;
+  --iso-top: #ffffff;
+  --iso-shade-0: #dfe0da;
+  --iso-shade-1: #e7e8e2;
+  --iso-shade-2: #eeeee9;
+  --iso-shade-3: #f5f5f0;
+  --iso-lit-top: #f2fcfd;
+  --iso-lit-shade: #e1f4f6;
+  --iso-hi: #4d5a63;
+  --iso-mid: #a2aaae;
+  --iso-lo: #c5cbce;
+  --iso-faint: #e2e4e0;
+  --iso-lit: #00b7ca;
+  --iso-flow: #00b7ca;
+  --iso-flow-strong: #008c9b;
+  --iso-weight: 0.8px;
+  --iso-mono: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+.twin-svg { display: block; width: 100%; height: auto; max-height: min(70svh, 620px); margin: 0 auto; overflow: visible; touch-action: manipulation; }
+.twin-svg path, .twin-svg circle { vector-effect: non-scaling-stroke; }
+
+/* Sólidos */
+.iso-fill { fill: var(--iso-paper); stroke: none; }
+.iso-solid[data-lit] > .iso-fill { fill: var(--iso-face); }
+.iso-shade, .iso-top { stroke: none; }
+.iso-shade[data-shade='0'] { fill: var(--iso-shade-0); }
+.iso-shade[data-shade='1'] { fill: var(--iso-shade-1); }
+.iso-shade[data-shade='2'] { fill: var(--iso-shade-2); }
+.iso-shade[data-shade='3'] { fill: var(--iso-shade-3); }
+.iso-top { fill: var(--iso-top); }
+.iso-solid[data-lit] > .iso-top { fill: var(--iso-lit-top); }
+.iso-solid[data-lit] > .iso-shade { fill: var(--iso-lit-shade); }
+.iso-solid[data-lit] > .iso-edge { stroke: var(--iso-lit); }
+.iso-halo { fill: #8e8e93; stroke: none; filter: blur(10px); opacity: 0.18; transform: translateY(4px); }
+
+/* Líneas */
+.iso-line { fill: none; stroke: var(--iso-lo); stroke-width: var(--iso-weight); stroke-linecap: round; stroke-linejoin: round; }
+.iso-line[data-tone='hi'] { stroke: var(--iso-hi); }
+.iso-line[data-tone='mid'] { stroke: var(--iso-mid); }
+.iso-line[data-tone='lo'] { stroke: var(--iso-lo); }
+.iso-line[data-tone='faint'] { stroke: var(--iso-faint); }
+.iso-line[data-tone='lit'] { stroke: var(--iso-flow-strong); stroke-width: 1.6; }
+.iso-line[data-tone='flow'] { stroke: var(--iso-flow); }
+.iso-line[data-dashed] { stroke-dasharray: 3 3; }
+.iso-line[data-flow] { stroke-dasharray: 2 6; animation: twin-flow 1600ms linear infinite; }
+@keyframes twin-flow { to { stroke-dashoffset: -32; } }
+
+/* Pisos */
+.twin-storey { cursor: pointer; outline: none; transition: transform 420ms cubic-bezier(0.32, 0.72, 0, 1); }
+.twin-storey .iso-solid > .iso-edge { transition: stroke 200ms ease; }
+.twin-heat { fill: #00b7ca; fill-opacity: var(--heat-alpha); stroke: none; pointer-events: none; transition: fill-opacity 300ms ease; }
+.twin-storey[data-focus] .twin-heat { fill-opacity: calc(var(--heat-alpha) + 0.08); }
+.twin-empty { fill: none; stroke: #c5cbce; stroke-width: 1; stroke-dasharray: 2 4; pointer-events: none; }
+.twin-storey[data-pinned] > .iso-solid:first-child > .iso-edge { stroke: var(--iso-lit); stroke-width: 1.6; }
+.twin-storey:focus-visible > .iso-solid:first-child > .iso-edge { stroke: var(--iso-flow-strong); stroke-width: 2; }
+.twin-storey[data-kind='basement'] { --iso-top: #f7f7f2; }
+.twin-led { fill: #c5cbce; }
+.twin-led[data-on] { fill: var(--iso-flow); }
+.twin-led[data-selected] { fill: var(--iso-flow-strong); filter: drop-shadow(0 0 3px rgba(0, 183, 202, 0.7)); }
+.twin-riser-flow { stroke-width: 1.4; }
+.twin-feed { stroke-width: 1.4; }
+.twin-grade { fill: #8e8e93; fill-opacity: 0.04; stroke: none; pointer-events: none; }
+.twin-overflow { fill: #4d5a63; font-family: var(--iso-mono); font-size: 9px; font-weight: 600; }
+
+/* Rótulos, a la izquierda de cada piso */
+.twin-tag { pointer-events: none; transition: opacity 200ms ease; opacity: 0.7; }
+.twin-tag-lead { stroke: #c5cbce; stroke-width: 0.8; fill: none; }
+.twin-tag-name { fill: #1c1c1e; font-family: Poppins, system-ui, sans-serif; font-size: 12.5px; font-weight: 600; letter-spacing: -0.01em; }
+.twin-tag-value { fill: #8e8e93; font-family: var(--iso-mono); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.twin-storey[data-focus] .twin-tag, .twin-storey[data-pinned] .twin-tag { opacity: 1; }
+.twin-storey[data-pinned] .twin-tag-name { fill: #008c9b; }
+.twin-storey[data-pinned] .twin-tag-lead { stroke: #00b7ca; }
+
+/* Energía que entra: pulsos por la acometida y el montante */
+.twin-pulses { pointer-events: none; }
+.twin-pulse { fill: #00b7ca; filter: drop-shadow(0 0 3px rgba(0, 183, 202, 0.6)); }
+
+@media (max-width: 640px) {
+  .twin-tag-name { font-size: 17px; }
+  .twin-tag-value { font-size: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .iso-line[data-flow] { animation: none; }
+  .twin-storey, .twin-heat, .twin-tag { transition: none; }
+}

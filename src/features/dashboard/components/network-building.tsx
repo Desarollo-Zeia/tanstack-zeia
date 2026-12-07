@@ -1,706 +1,377 @@
-import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { ArrowRight, ChevronRight, List, MapPin, Search, X } from 'lucide-react'
+import { useMemo, useState, type ReactNode } from 'react'
+import { Building2, MapPin, MapPinOff } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { loadFloorPlan } from '../data/buildings'
+import { childrenOf, levelLabelOf, type BuildingIndex, type BuildingPanel } from '../lib/building-layout'
 import {
-  buildingPanelKey,
-  chainOf,
-  childrenOf,
-  defaultBuildingPanel,
-  levelLabelOf,
-  measuredBy,
-  normalizePanelCode,
-  type BuildingIndex,
-  type BuildingLevel,
-  type BuildingPanel,
-} from '../lib/building-layout'
-import { TONE_COLORS } from '../lib/network-layers'
-import type { NetworkPanelNode } from '../lib/network-map'
+  absenceText,
+  activeDistribution,
+  buildingAbsences,
+  defaultFloorId,
+  floorIdOf,
+  floorRootView,
+  floorSummaries,
+  type BuildingAbsence,
+  type FloorSummary,
+} from '../lib/building-feeders'
+import type { CurrencyCost } from '../lib/network-cost'
+import { EMPTY_NETWORK_MODEL, formatKwh, formatShare, type NetworkPanelNode, type NetworkSelection } from '../lib/network-map'
+import type { NetworkLayerView } from '../lib/network-layers'
+import { SEDE_DIAGRAM_LABELS, type NetworkDiagramLabels } from '../lib/network-diagram-labels'
+import { BuildingFloorDetail } from './network-building-feeders'
+import { BuildingTwin } from './network-building-twin'
+import { NetworkMapDiagram } from './network-map-diagram'
 import { DetailRow, InsightAction, InsightSection, MutedNote } from './network-map-ui'
 
-const NO_LEVEL = '__sin-piso__'
-const MEASURED = TONE_COLORS.flow
-const PLAN_STROKE = '#B7C0C5'
-const UNMEASURED = '#8E979C'
-
-/** Sigla corta del nivel, como en los cortes de arquitectura: SS, P1… AZ. */
-function levelTag(level: BuildingLevel): string {
-  if (level.id === 'semisotano') return 'SS'
-  if (level.id === 'azotea') return 'AZ'
-  const n = level.id.match(/\d+/)
-  return n ? `P${n[0]}` : level.label.slice(0, 2).toUpperCase()
+/** El piso arriba de sus tableros, como la sede en la red; un clic abre el resumen de la sede. */
+const FLOOR_DIAGRAM_LABELS: NetworkDiagramLabels = {
+  ...SEDE_DIAGRAM_LABELS,
+  root: 'Piso',
+  rootHint: 'Ver el resumen de la sede',
+  diagram: (name) => `${name}: sus tableros y puntos de monitoreo`,
 }
 
-function onActivate(handler: () => void) {
-  return (event: KeyboardEvent) => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault()
-      handler()
-    }
-  }
+/** Un tablero que no está en el edificio, con sus puntos: el diagrama del Mapa de Red de un solo tablero. */
+const PANEL_DIAGRAM_LABELS: NetworkDiagramLabels = {
+  ...SEDE_DIAGRAM_LABELS,
+  diagram: (name) => `${name} y sus puntos de monitoreo`,
 }
 
-type LevelRow = { level: BuildingLevel | null; panels: BuildingPanel[] }
+const NO_SELECTION: NetworkSelection = { kind: 'none' }
 
 interface NetworkBuildingViewProps {
   index: BuildingIndex
-  /** Tableros de la plataforma en la sede: son los que tienen medidor. */
+  /** Tableros activos de la sede en la plataforma: son los que tienen medidor. */
   networkPanels: NetworkPanelNode[]
-  /** Clave del tablero ubicado: el elegido o el de `?ubicar=`. */
-  locatedKey: string | null
-  /** Tablero con medidor elegido: en vez de la lista, su plano junto a su red (`focusDiagram`). */
-  focusPanel: NetworkPanelNode | null
-  focusDiagram: ReactNode
-  /** Piso abierto a mano (`?piso=`), sin tablero elegido. */
-  floorId: string | null
-  /** Un tablero con medidor se elige: se ve su plano junto a su red. */
-  onSelectPanel: (panel: NetworkPanelNode) => void
-  /** Un tablero sin medidor solo se ubica en su plano. */
-  onLocate: (code: string) => void
-  /** Clic en el nombre de un piso: su plano, sin tablero elegido. */
-  onOpenFloor: (levelId: string) => void
+  /** Cifras de la capa elegida (consumo o costo) de cada tablero y punto: las mismas del Mapa de Red. */
+  view: NetworkLayerView
+  /** Cargos de energía de la sede por moneda: con la capa Costo, lo que le toca a cada piso. */
+  energyCost: CurrencyCost[]
+  /** Lo elegido (sede, tablero o punto): su piso se abre y su detalle va a la derecha. */
+  selection: NetworkSelection
+  /** Modo comparar: un clic en un punto lo agrega o lo quita de la comparación. */
+  compareMode: boolean
+  compareColors: ReadonlyMap<number, string>
+  canAddCompare: boolean
+  /** Período del mapa ("Hoy · 9 de noviembre"), al pie del gemelo. */
+  periodLabel?: string
+  /** Período corto ("Hoy", "7 días"), en la tarjeta del piso. */
+  periodShortLabel: string
+  onSelect: (selection: NetworkSelection) => void
+  onToggleCompare: (pointId: number) => void
+}
+
+/** Piso abierto en el detalle. */
+interface OpenedFloor {
+  floor: string
+  /** Lo elegido cuando se abrió: mientras siga elegido, el piso no cambia. */
+  forSelected: number | null
 }
 
 /**
- * Vista Edificio, la entrada del Mapa de Red en las sedes con planos. Se abre
- * con un tablero con medidor elegido (el de la URL o `defaultBuildingPanel`):
- * el plano de su piso y su red (el tablero y los puntos de medición que salen
- * de él), uno al lado del otro. «Elegir otro tablero» abre a la izquierda la
- * lista de pisos con sus tableros (resaltados los que mide la plataforma). La
- * lista ocupa toda la vista al ubicar un tablero sin medidor o abrir un piso.
+ * El Mapa de Red de las sedes con planos, en una sola vista: el gemelo del
+ * edificio con sus tableros activos (los que mide la plataforma y los que
+ * cuelgan de ellos según los unifilares) y, al lado, la red del piso abierto:
+ * el piso arriba, sus tableros uno al lado del otro y los puntos de monitoreo
+ * de cada uno debajo. Lo que no se puede ubicar en el edificio se lista con el
+ * motivo. Sin planos de planta.
  */
 export function NetworkBuildingView({
   index,
   networkPanels,
-  locatedKey,
-  focusPanel,
-  focusDiagram,
-  floorId,
-  onSelectPanel,
-  onLocate,
-  onOpenFloor,
+  view,
+  energyCost,
+  selection,
+  compareMode,
+  compareColors,
+  canAddCompare,
+  periodLabel,
+  periodShortLabel,
+  onSelect,
+  onToggleCompare,
 }: NetworkBuildingViewProps) {
-  const { layout, measured } = index
-  const [query, setQuery] = useState('')
-  // Con un tablero elegido, la lista de pisos se puede volver a abrir a la izquierda del plano.
-  const [pickerOpen, setPickerOpen] = useState(false)
+  const { layout } = index
+  const distribution = useMemo(() => activeDistribution(index, networkPanels), [index, networkPanels])
+  const floors = useMemo(() => floorSummaries(index, distribution), [index, distribution])
+  const absences = useMemo(() => buildingAbsences(index, distribution, networkPanels), [index, distribution, networkPanels])
+  const absentIds = useMemo(() => new Set(absences.flatMap((absence) => (absence.panel ? [absence.panel.id] : []))), [absences])
+  const measuredKeys = useMemo(() => new Set(index.measured.keys()), [index])
+  const totalKwh = networkPanels.reduce((sum, panel) => sum + (panel.status === 'ready' ? panel.kwh : 0), 0)
 
-  const located = locatedKey ? (index.panels.get(locatedKey) ?? null) : null
-  const chain = useMemo(() => (locatedKey ? chainOf(index, locatedKey) : []), [index, locatedKey])
-  const chainKeys = useMemo(() => new Set(chain.map(buildingPanelKey)), [chain])
-  // Sin tablero ubicado ni piso abierto (p. ej. con el detalle de la sede), el piso del tablero de entrada.
-  const defaultFloorId = useMemo(() => {
-    const panel = defaultBuildingPanel(index, networkPanels)
-    const key = panel ? index.codeByPanelId.get(panel.id) : undefined
-    return (key ? index.panels.get(key)?.level : null) ?? null
-  }, [index, networkPanels])
-  const planLevelId = located ? located.level : (floorId ?? defaultFloorId)
+  const selectedId = selection.kind === 'panel' || selection.kind === 'point' ? selection.panelId : null
+  const focusPanel = selectedId != null ? (networkPanels.find((panel) => panel.id === selectedId) ?? null) : null
+  // Si no está en el edificio no se resalta nada (uno que usa el tablero de los planos de otro tampoco).
+  const selectedKey = focusPanel && !absentIds.has(focusPanel.id) ? (index.codeByPanelId.get(focusPanel.id) ?? null) : null
+  const selectedAbsence = focusPanel ? (absences.find((absence) => absence.panel?.id === focusPanel.id) ?? null) : null
+  /** Piso de un tablero de la plataforma; null si no está en el edificio. */
+  const floorOfPanel = (id: number | null) => (id == null || absentIds.has(id) ? null : floorIdOf(index, index.codeByPanelId.get(id)))
 
-  const rows = useMemo((): LevelRow[] => {
-    const byLevel = new Map<string, BuildingPanel[]>()
-    for (const panel of layout.panels) {
-      const id = panel.level ?? NO_LEVEL
-      byLevel.set(id, [...(byLevel.get(id) ?? []), panel])
+  // Piso abierto: el que se tocó, el de lo que se eligió en él o el de lo elegido en otro lado (el
+  // detalle, otra sede, la URL). Al cerrar el detalle queda el que se veía; sin nada, el de entrada.
+  const [opened, setOpened] = useState<OpenedFloor | null>(null)
+  const [seenId, setSeenId] = useState(selectedId)
+  if (seenId !== selectedId) {
+    // Ajuste en el render (sin efecto): cambió lo elegido fuera del piso abierto.
+    setSeenId(selectedId)
+    if (opened?.forSelected !== selectedId) {
+      const next = floorOfPanel(selectedId)
+      const before = opened?.floor ?? floorOfPanel(seenId) ?? defaultFloorId(floors)
+      setOpened(next != null ? { floor: next, forSelected: selectedId } : before != null ? { floor: before, forSelected: null } : null)
     }
-    // Primero los que mide la plataforma; después, por código.
-    const sorted = (list: BuildingPanel[]) =>
-      [...list].sort(
-        (a, b) =>
-          Number(measured.has(buildingPanelKey(b))) - Number(measured.has(buildingPanelKey(a))) ||
-          a.code.localeCompare(b.code, 'es')
-      )
-    const levels: LevelRow[] = layout.levels.map((level) => ({ level, panels: sorted(byLevel.get(level.id) ?? []) }))
-    const loose = byLevel.get(NO_LEVEL)
-    if (loose) levels.push({ level: null, panels: sorted(loose) })
-    return levels
-  }, [layout, measured])
-
-  const q = normalizePanelCode(query)
-  const matchesQuery = (panel: BuildingPanel) =>
-    !q || buildingPanelKey(panel).includes(q) || (panel.label != null && normalizePanelCode(panel.label).includes(q))
-  const searchMatches = q ? layout.panels.filter(matchesQuery) : []
-
-  const pick = (panel: BuildingPanel) => {
-    setPickerOpen(false)
-    const network = measured.get(buildingPanelKey(panel))
-    if (network) onSelectPanel(network)
-    else onLocate(panel.code)
   }
-  const selectNetworkPanel = (panel: NetworkPanelNode) => {
-    setPickerOpen(false)
-    onSelectPanel(panel)
-  }
-  const openFloor = (levelId: string) => {
-    setPickerOpen(false)
-    onOpenFloor(levelId)
-  }
+  // Si lo elegido no está en el edificio no se abre ningún piso (se explica por qué), salvo que se toque uno.
+  const floorId = selectedAbsence
+    ? opened != null && opened.forSelected === selectedId
+      ? opened.floor
+      : null
+    : (opened?.floor ?? floorOfPanel(selectedId) ?? defaultFloorId(floors))
+  const shownFloor = floorId != null ? (floors.find((floor) => floor.id === floorId) ?? null) : null
+  const [hovered, setHovered] = useState<string | null>(null)
 
-  const search = (
-    <SearchBox query={query} onQuery={setQuery} matches={searchMatches.length} onEnter={() => searchMatches[0] && pick(searchMatches[0])} />
-  )
-  const measuredList = (compact: boolean) => (
-    <MeasuredPanels index={index} panels={networkPanels} focusId={focusPanel?.id ?? null} compact={compact} onSelect={selectNetworkPanel} />
-  )
-  const levels = (compact: boolean) => (
-    <BuildingLevels
-      index={index}
-      rows={rows}
-      chain={chain}
-      locatedKey={locatedKey}
-      planLevelId={planLevelId}
-      dimmed={q ? (panel) => !matchesQuery(panel) : null}
-      compact={compact}
-      onPick={pick}
-      onOpenFloor={openFloor}
-    />
-  )
-  const plan = planLevelId ? (
-    <FloorPlanPanel key={planLevelId} index={index} levelId={planLevelId} locatedKey={locatedKey} chainKeys={chainKeys} onPick={pick} />
-  ) : (
-    <div className="flex min-h-[220px] items-center justify-center rounded-xl border border-dashed border-border bg-white/60 p-6 text-center">
-      <p className="max-w-xs text-sm text-text-muted">
-        <MapPin className="mx-auto mb-2 h-6 w-6 text-text-muted/50" aria-hidden="true" />
-        {focusPanel && !located
-          ? `«${focusPanel.name}» no figura en los planos del edificio: su red está al lado.`
-          : located
-            ? 'Los planos de planta no dicen en qué piso está este tablero.'
-            : 'Elige un tablero con medidor para ver su plano y su red, uno sin medidor para ubicarlo, o el nombre de un piso para ver su plano.'}
-      </p>
-    </div>
-  )
-  const card = located ? <LocationCard index={index} panel={located} chain={chain} onPick={pick} /> : null
+  const openFloor = (id: string) => setOpened({ floor: id, forSelected: selectedId })
+  // Lo que se elige dentro del piso deja abierto el mismo piso (también uno sin medidor que mide otro piso).
+  const selectInFloor = (next: NetworkSelection) => {
+    const panelId = next.kind === 'panel' || next.kind === 'point' ? next.panelId : null
+    if (floorId != null && panelId != null) setOpened({ floor: floorId, forSelected: panelId })
+    onSelect(next)
+  }
+  const selectPanel = (panel: NetworkPanelNode) => onSelect({ kind: 'panel', panelId: panel.id })
+  const labelOf = (key: string) => index.measured.get(key)?.name ?? index.panels.get(key)?.code ?? key
 
-  // ─── Tablero con medidor elegido: plano y red, uno al lado del otro ─────
-  if (focusPanel) {
+  // El piso como la red de una sede: el piso arriba y sus tableros uno al lado del otro, con sus
+  // puntos debajo (sin bajar para ver el siguiente). Lo elegido en otro piso no atenúa este.
+  const renderFloorNetwork = (floor: FloorSummary, notes: ReadonlyMap<number, readonly string[]>) => {
+    const here = selection.kind === 'sede' || floor.measured.some((panel) => panel.id === selectedId)
     return (
-      <div className="p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-text-muted">Edificio · {layout.name}</p>
-            <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
-              <span aria-hidden className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: MEASURED }} />
-              <span className="truncate">{focusPanel.name}</span>
-              <span className="font-normal text-text-muted">· {located ? levelLabelOf(index, located) : 'no figura en los planos'}</span>
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={() => setPickerOpen((open) => !open)}
-            aria-expanded={pickerOpen}
-            className={cn(
-              'inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
-              pickerOpen ? 'bg-primary text-white' : 'bg-black/[0.05] text-text-secondary hover:text-foreground'
-            )}
-          >
-            {pickerOpen ? <X className="h-3.5 w-3.5" aria-hidden="true" /> : <List className="h-3.5 w-3.5" aria-hidden="true" />}
-            {pickerOpen ? 'Ocultar tableros' : 'Elegir otro tablero'}
-          </button>
-        </div>
-
-        <div
-          className={cn(
-            'mt-3 grid items-start gap-4',
-            pickerOpen
-              ? 'min-[1280px]:grid-cols-[17rem_minmax(0,1fr)_minmax(300px,380px)]'
-              : 'min-[1100px]:grid-cols-[minmax(0,1fr)_minmax(300px,380px)]'
-          )}
-        >
-          {pickerOpen && (
-            <aside aria-label="Tableros del edificio" className="network-tray-in max-h-[75vh] space-y-3 overflow-y-auto rounded-xl border border-border/70 bg-white/90 p-3 scrollbar-thin">
-              {search}
-              {measuredList(true)}
-              {levels(true)}
-            </aside>
-          )}
-          <div className="min-w-0 space-y-3">
-            {plan}
-            {card}
-          </div>
-          <section aria-label={`Red de ${focusPanel.name}`} className="min-w-0 overflow-hidden rounded-xl border border-border/70 bg-white/80">
-            <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2">
-              <p className="text-[12px] font-semibold text-foreground">
-                Red del tablero <span className="font-normal text-text-muted">· sus puntos de medición</span>
-              </p>
-              <span className="text-[10px] text-text-muted">{focusPanel.points.filter((p) => !p.isOtherLoads).length} puntos</span>
-            </div>
-            {focusDiagram}
-          </section>
-        </div>
-        <Footer source={layout.source} />
-      </div>
+      <NetworkMapDiagram
+        sedeName={floor.level.label}
+        periodShortLabel={periodShortLabel}
+        model={{ ...EMPTY_NETWORK_MODEL, panels: floor.measured, totalKwh: floor.kwh, isComplete: !floor.isLoading }}
+        view={{ ...view, sede: floorRootView(floor, totalKwh, view, energyCost) }}
+        selection={here ? selection : NO_SELECTION}
+        compareMode={compareMode}
+        compareColors={compareColors}
+        canAddCompare={canAddCompare}
+        onSelect={selectInFloor}
+        onToggleCompare={onToggleCompare}
+        onClearSelection={() => onSelect(NO_SELECTION)}
+        labels={FLOOR_DIAGRAM_LABELS}
+        columnNotes={notes}
+      />
     )
   }
 
-  // ─── Sin tablero con medidor elegido: la lista de pisos para elegir ────
+  // Un tablero que no está en el edificio, con sus puntos debajo.
+  const renderPanel = (panel: NetworkPanelNode) => (
+    <NetworkMapDiagram
+      sedeName={panel.name}
+      // Sin la sede arriba no se muestra el período.
+      periodShortLabel=""
+      model={{ ...EMPTY_NETWORK_MODEL, panels: [panel], totalKwh: panel.kwh, isComplete: panel.status !== 'loading' }}
+      view={view}
+      selection={selectedId === panel.id ? selection : NO_SELECTION}
+      compareMode={compareMode}
+      compareColors={compareColors}
+      canAddCompare={canAddCompare}
+      onSelect={selectInFloor}
+      onToggleCompare={onToggleCompare}
+      onClearSelection={() => onSelect(NO_SELECTION)}
+      showSede={false}
+      labels={PANEL_DIAGRAM_LABELS}
+    />
+  )
+
+  const dependents = distribution.measuredBy.size
+  const floorsWithPanels = distribution.levelIds.length
+  const isSede = selection.kind === 'sede'
+
   return (
     <div className="p-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="min-w-0">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-text-muted">Edificio · según planos IIEE</p>
+          <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-text-muted">Edificio · según los unifilares</p>
           <h2 className="truncate text-sm font-semibold text-foreground">{layout.name}</h2>
           <p className="text-[11px] text-text-muted">
-            {layout.panels.length} tableros en {layout.levels.length} niveles. Elige uno{' '}
-            <span className="font-semibold text-primary">con medidor</span> para ver su plano y su red.
+            {networkPanels.length} {networkPanels.length === 1 ? 'tablero con medidor' : 'tableros con medidor'}
+            {dependents > 0 && ` y ${dependents} sin medidor que ${dependents === 1 ? 'depende' : 'dependen'} de ellos`}
+            {floorsWithPanels > 0 && `, en ${floorsWithPanels} ${floorsWithPanels === 1 ? 'piso' : 'pisos'}`}
+            {absences.length > 0 && `. ${absences.length} no ${absences.length === 1 ? 'se pudo' : 'se pudieron'} ubicar en el edificio`}.
           </p>
         </div>
-        {search}
+        {/* El resumen de la sede (consumo, potencia, ranking): en la red era la tarjeta de arriba */}
+        <button
+          type="button"
+          onClick={() => onSelect(isSede ? NO_SELECTION : { kind: 'sede' })}
+          aria-pressed={isSede}
+          className={cn(
+            'inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] font-medium transition-colors',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
+            isSede
+              ? 'border-primary bg-primary/5 text-foreground'
+              : 'border-border bg-white text-text-secondary hover:border-primary/50 hover:text-foreground'
+          )}
+        >
+          <Building2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          Resumen de la sede
+        </button>
       </div>
-      <div className="mt-3">{measuredList(false)}</div>
-      <div className="mt-4 grid items-start gap-4 min-[1280px]:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
-        {levels(false)}
-        <section aria-label="Plano del piso" className="min-w-0 space-y-3 min-[1280px]:sticky min-[1280px]:top-0">
-          {plan}
-          {card}
-        </section>
+
+      <div className="mt-3 grid items-start gap-4 min-[1100px]:grid-cols-[minmax(280px,2fr)_minmax(0,3fr)]">
+        <BuildingTwin
+          floors={floors}
+          measuredKeys={measuredKeys}
+          labelOf={labelOf}
+          totalKwh={totalKwh}
+          pinnedId={floorId}
+          hoveredId={hovered}
+          selectedKey={selectedKey}
+          title={layout.name}
+          periodLabel={periodLabel}
+          notice={
+            absences.length > 0 ? (
+              <AbsenceList absences={absences} totalKwh={totalKwh} selectedId={selectedId} onSelectPanel={selectPanel} />
+            ) : undefined
+          }
+          onHover={setHovered}
+          onPick={openFloor}
+        />
+        <div className="min-w-0 space-y-3">
+          {selectedAbsence && focusPanel && (
+            <AbsenceCard absence={selectedAbsence} panel={focusPanel} totalKwh={totalKwh}>
+              {renderPanel(focusPanel)}
+            </AbsenceCard>
+          )}
+          {shownFloor && (
+            <BuildingFloorDetail
+              index={index}
+              distribution={distribution}
+              floor={shownFloor}
+              totalKwh={totalKwh}
+              renderNetwork={renderFloorNetwork}
+              onSelectPanel={(panel) => selectInFloor({ kind: 'panel', panelId: panel.id })}
+              onOpenFloor={openFloor}
+            />
+          )}
+        </div>
       </div>
-      <Footer source={layout.source} />
+
+      <p className="mt-3 text-[11px] text-text-muted">Fuente: {layout.source}. Piloto: los datos están en el frontend.</p>
     </div>
   )
 }
 
-// ─── Piezas de la vista ─────────────────────────────────────────────────────
+// ─── Lo que no está en el edificio ──────────────────────────────────────────
 
-function SearchBox({ query, onQuery, matches, onEnter }: { query: string; onQuery: (q: string) => void; matches: number; onEnter: () => void }) {
-  return (
-    <div className="relative">
-      <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-muted" aria-hidden="true" />
-      <input
-        type="search"
-        value={query}
-        onChange={(e) => onQuery(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') onEnter()
-        }}
-        placeholder="Buscar tablero (TE-P2.1)"
-        aria-label="Buscar tablero en el edificio"
-        className="h-8 w-full min-w-[14rem] rounded-lg border border-transparent bg-black/[0.05] pl-8 pr-2 font-mono text-[12px] text-foreground placeholder:font-sans placeholder:text-text-muted focus:border-primary/40 focus:bg-white focus:outline-none"
-      />
-      {query && (
-        <p className="mt-1 whitespace-nowrap text-right text-[10px] text-text-muted">
-          {matches === 0 ? 'Ningún tablero con ese código' : `${matches} ${matches === 1 ? 'coincide' : 'coinciden'} · Enter elige el primero`}
-        </p>
-      )}
-    </div>
-  )
+/** "21.18 kWh · 0.6%"; null mientras carga, si falló o si no tiene medidor. */
+function panelValue(panel: NetworkPanelNode | null, totalKwh: number): string | null {
+  if (panel == null || panel.status !== 'ready') return null
+  const share = totalKwh > 0 ? Math.min(100, (panel.kwh / totalKwh) * 100) : 0
+  return `${formatKwh(panel.kwh)} kWh · ${formatShare(share)}`
 }
 
-/** Los tableros que mide la plataforma: la entrada directa, aunque no figuren en los planos. */
-function MeasuredPanels({
-  index,
-  panels,
-  focusId,
-  compact,
-  onSelect,
-}: {
-  index: BuildingIndex
-  panels: NetworkPanelNode[]
-  focusId: number | null
-  compact: boolean
-  onSelect: (panel: NetworkPanelNode) => void
-}) {
-  return (
-    <div className={cn('flex gap-2', compact ? 'flex-col' : 'flex-wrap items-center')}>
-      <span className="text-[11px] font-semibold text-text-secondary">Con medidor ({panels.length}):</span>
-      {panels.map((panel) => {
-        const key = index.codeByPanelId.get(panel.id)
-        const inPlans = key ? index.panels.get(key) : undefined
-        const isFocus = panel.id === focusId
-        return (
-          <button
-            key={panel.id}
-            type="button"
-            onClick={() => onSelect(panel)}
-            aria-pressed={isFocus}
-            title={`Ver el plano y la red de ${panel.name}`}
-            className={cn(
-              'group inline-flex min-h-8 items-center gap-2 rounded-lg border px-2.5 py-1 text-left text-[12px] shadow-soft transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
-              isFocus ? 'border-primary bg-primary text-white' : 'border-primary/40 bg-white hover:border-primary hover:bg-primary-light'
-            )}
-          >
-            <span aria-hidden className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: isFocus ? '#FFFFFF' : MEASURED }} />
-            <span className={cn('min-w-0 flex-1', compact && 'leading-tight')}>
-              <span className={cn('font-semibold', !isFocus && 'text-foreground')}>{panel.name}</span>
-              <span className={isFocus ? 'text-white/80' : 'text-text-muted'}> · {inPlans ? levelLabelOf(index, inPlans) : 'no figura en los planos'}</span>
-            </span>
-            <ArrowRight className={cn('h-3.5 w-3.5 shrink-0 transition-transform group-hover:translate-x-0.5', isFocus ? 'text-white' : 'text-primary')} aria-hidden="true" />
-          </button>
-        )
-      })}
-    </div>
-  )
+interface AbsenceListProps {
+  absences: BuildingAbsence[]
+  /** kWh de toda la sede: base del % de cada tablero. */
+  totalKwh: number
+  selectedId: number | null
+  /** Clic en uno: su detalle (el del tablero con medidor del que cuelga, si no tiene). */
+  onSelectPanel: (panel: NetworkPanelNode) => void
 }
 
-interface BuildingLevelsProps {
-  index: BuildingIndex
-  rows: LevelRow[]
-  chain: BuildingPanel[]
-  locatedKey: string | null
-  planLevelId: string | null
-  /** Con búsqueda: los que no coinciden se atenúan. */
-  dimmed: ((panel: BuildingPanel) => boolean) | null
-  /** Columna angosta (junto al plano): cada piso con sus tableros debajo, sin montante. */
-  compact: boolean
-  onPick: (panel: BuildingPanel) => void
-  onOpenFloor: (levelId: string) => void
-}
-
-/** Corte del edificio: un renglón por piso con sus tableros. */
-function BuildingLevels({ index, rows, chain, locatedKey, planLevelId, dimmed, compact, onPick, onOpenFloor }: BuildingLevelsProps) {
-  const chainKeys = new Set(chain.map(buildingPanelKey))
-  // Montante: de la fila del primer tablero de la cadena hasta la del tablero ubicado.
-  const chainRows = compact ? [] : chain.map((p) => rows.findIndex((r) => (r.level?.id ?? null) === p.level)).filter((i) => i >= 0)
-  const riserTop = chainRows.length > 1 ? Math.min(...chainRows) : -1
-  const riserBottom = chainRows.length > 1 ? Math.max(...chainRows) : -1
-  // La energía va del primero de la cadena hacia el ubicado: sube si el origen está más abajo.
-  const flowsUp = chainRows.length > 1 && chainRows[0] > chainRows[chainRows.length - 1]
-
+/** Debajo del gemelo: los tableros activos que no están en él, cada uno con el motivo. */
+function AbsenceList({ absences, totalKwh, selectedId, onSelectPanel }: AbsenceListProps) {
   return (
-    <section aria-label="Corte del edificio por pisos" className={cn('overflow-hidden', !compact && 'rounded-xl border border-border/70 bg-white/80')}>
-      {rows.map((row, i) => {
-        const levelId = row.level?.id ?? NO_LEVEL
-        const measuredHere = row.panels.filter((p) => index.measured.has(buildingPanelKey(p))).length
-        const inRiser = i >= riserTop && i <= riserBottom
-        const tapsRiser = chainRows.includes(i) && riserTop >= 0
-        const isOpen = row.level != null && planLevelId === row.level.id
-        return (
-          <div
-            key={levelId}
-            className={cn(
-              'relative border-b border-border/60 last:border-b-0',
-              compact ? 'space-y-1.5 py-2' : 'grid grid-cols-[8rem_minmax(0,1fr)] gap-3 py-2.5 pr-3',
-              isOpen && 'bg-primary/[0.05]'
-            )}
-          >
-            {inRiser && (
-              <svg className="pointer-events-none absolute inset-y-0 left-[13px] h-full w-2 overflow-visible" aria-hidden="true">
-                <line x1="4" y1={flowsUp ? '100%' : '0'} x2="4" y2={flowsUp ? '0' : '100%'} stroke={MEASURED} strokeWidth="4" strokeLinecap="round" />
-                <line
-                  x1="4"
-                  y1={flowsUp ? '100%' : '0'}
-                  x2="4"
-                  y2={flowsUp ? '0' : '100%'}
-                  className="network-flow"
-                  stroke="#FFFFFF"
-                  strokeOpacity="0.9"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  style={{ animationDuration: '1.4s' }}
-                />
-              </svg>
-            )}
-            {row.level ? (
-              <button
-                type="button"
-                onClick={() => onOpenFloor(row.level!.id)}
-                aria-pressed={isOpen}
-                title={`Ver el plano de ${row.level.label}`}
-                className={cn('group relative flex items-start gap-2 text-left focus-visible:outline-none', compact ? 'pl-1' : 'pl-7')}
-              >
-                {tapsRiser && <span aria-hidden className="absolute left-[11px] top-2 h-3 w-3 rounded-full border-2 border-primary bg-white" />}
-                <span className="min-w-0">
-                  <span className="flex items-center gap-1.5">
-                    <span className="rounded bg-foreground px-1 py-px font-mono text-[9px] font-bold tracking-wider text-white">{levelTag(row.level)}</span>
-                    <span className="text-[12px] font-semibold leading-tight text-foreground group-hover:text-primary group-focus-visible:text-primary">
-                      {row.level.label}
-                    </span>
-                  </span>
-                  <span className="mt-0.5 block text-[10px] leading-tight text-text-muted">
-                    {row.panels.length} tableros{measuredHere > 0 ? ` · ${measuredHere} con medidor` : ''}
-                  </span>
+    <section aria-label="No están en el edificio" className="border-t border-border/60 px-3 py-2.5">
+      <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-text-muted">
+        <MapPinOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        No están en el edificio ({absences.length})
+      </p>
+      <ul className="mt-1.5 space-y-1">
+        {absences.map((absence) => {
+          const target = absence.panel ?? absence.measuredBy
+          const isSelected = absence.panel != null && absence.panel.id === selectedId
+          const value = panelValue(absence.panel, totalKwh)
+          const content = (
+            <>
+              <span className="flex items-baseline justify-between gap-3">
+                <span className={cn('min-w-0 truncate text-[12px] font-semibold text-foreground', absence.panel == null && 'font-mono')}>
+                  {absence.name}
                 </span>
-              </button>
-            ) : (
-              <div className={compact ? 'pl-1' : 'pl-7'}>
-                <span className="block text-[12px] font-semibold text-text-secondary">Sin piso</span>
-                <span className="block text-[10px] leading-tight text-text-muted">no figuran en los planos de planta</span>
-              </div>
-            )}
-
-            <div className={cn('flex flex-wrap content-start gap-1', compact && 'pl-1')}>
-              {row.panels.length === 0 && <span className="text-[11px] text-text-muted">Sin tableros en los planos</span>}
-              {row.panels.map((panel) => {
-                const key = buildingPanelKey(panel)
-                const network = index.measured.get(key)
-                const isLocated = key === locatedKey
-                const inChain = chainKeys.has(key)
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => onPick(panel)}
-                    aria-pressed={isLocated}
-                    title={network ? `${panel.code}: con medidor (${network.name}). Clic para ver su plano y su red` : `${panel.code}: sin medidor. Clic para ubicarlo`}
-                    className={cn(
-                      'inline-flex h-6 max-w-full items-center gap-1 rounded-md border px-1.5 font-mono text-[10.5px] leading-none transition-[background-color,border-color,opacity,color] duration-200',
-                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
-                      isLocated
-                        ? 'border-primary bg-primary text-white shadow-glow'
-                        : network
-                          ? 'border-primary bg-primary-light font-semibold text-foreground shadow-soft hover:bg-primary hover:text-white'
-                          : inChain
-                            ? 'border-primary/70 bg-white text-foreground'
-                            : 'border-dashed border-[#CDD3D6] text-text-muted hover:border-primary/50 hover:text-foreground',
-                      dimmed?.(panel) && 'opacity-25'
-                    )}
-                  >
-                    {network && (
-                      <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: isLocated ? '#FFFFFF' : MEASURED }} />
-                    )}
-                    <span className="truncate">{panel.code}</span>
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-        )
-      })}
+                {value ? (
+                  <span className="shrink-0 font-mono text-[11px] tabular-nums text-text-secondary">{value}</span>
+                ) : (
+                  absence.panel?.status === 'loading' && <span className="h-3 w-14 shrink-0 animate-pulse rounded bg-muted" />
+                )}
+              </span>
+              <span className="mt-0.5 block text-[11px] leading-snug text-text-muted">{absenceText(absence)}</span>
+            </>
+          )
+          return (
+            <li key={absence.id}>
+              {target ? (
+                <button
+                  type="button"
+                  onClick={() => onSelectPanel(target)}
+                  aria-pressed={absence.panel ? isSelected : undefined}
+                  title={absence.panel ? undefined : `Su energía la mide ${target.name}: clic para ver su detalle`}
+                  className={cn(
+                    'block w-full rounded-md border px-2 py-1.5 text-left transition-colors',
+                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
+                    isSelected ? 'border-primary/60 bg-primary/5' : 'border-transparent hover:bg-black/[0.03]'
+                  )}
+                >
+                  {content}
+                </button>
+              ) : (
+                <div className="px-2 py-1.5">{content}</div>
+              )}
+            </li>
+          )
+        })}
+      </ul>
     </section>
   )
 }
 
-/** Pie: leyenda y de dónde salen los datos, en gris y pequeño como el de la red. */
-function Footer({ source }: { source: string }) {
+/** Qué falta para ponerlo en su piso. */
+function absenceHint(absence: BuildingAbsence): string {
+  if (absence.reason === 'no-floor') return 'Para ponerlo en su piso, hay que indicar en los datos del edificio en qué piso está.'
+  if (absence.reason === 'shared-code') return 'Si es otro tablero, su nombre en la plataforma tiene que llevar su propio código de los planos.'
+  return 'Para ponerlo en su piso, su nombre en la plataforma tiene que llevar el código que tiene en los planos, o hay que agregarlo a los datos del edificio.'
+}
+
+interface AbsenceCardProps {
+  absence: BuildingAbsence
+  panel: NetworkPanelNode
+  totalKwh: number
+  /** El tablero con sus puntos de monitoreo. */
+  children: ReactNode
+}
+
+/** En lugar del piso, si el tablero elegido no está en el edificio: por qué, qué falta y sus puntos. */
+function AbsenceCard({ absence, panel, totalKwh, children }: AbsenceCardProps) {
+  const value = panelValue(panel, totalKwh)
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-text-muted">
-      <span className="inline-flex items-center gap-1.5">
-        <span className="h-2 w-2 rounded-full" style={{ backgroundColor: MEASURED }} aria-hidden="true" />
-        Con medidor: clic para ver su plano y su red
-      </span>
-      <span className="inline-flex items-center gap-1.5">
-        <span className="h-2 w-2 rounded-full border border-dashed" style={{ borderColor: UNMEASURED }} aria-hidden="true" />
-        Sin medidor: clic para ubicarlo en el plano
-      </span>
-      <span className="inline-flex items-center gap-1.5">
-        <span className="h-3 w-1 rounded-full" style={{ backgroundColor: MEASURED }} aria-hidden="true" />
-        Montante: pisos por los que pasa su alimentación
-      </span>
-      <span className="basis-full">Fuente: {source}. Piloto: los datos están en el frontend.</span>
-    </div>
-  )
-}
-
-// ─── Plano del piso ─────────────────────────────────────────────────────────
-
-interface FloorPlanPanelProps {
-  index: BuildingIndex
-  levelId: string
-  locatedKey: string | null
-  chainKeys: ReadonlySet<string>
-  onPick: (panel: BuildingPanel) => void
-}
-
-function FloorPlanPanel({ index, levelId, locatedKey, chainKeys, onPick }: FloorPlanPanelProps) {
-  const level = index.levels.get(levelId)
-  const planId = level?.plan ?? ''
-  const size = index.layout.plans[planId]
-  // Cada plano es un archivo aparte (3 a 17 KB comprimido): se pide solo al abrir el piso.
-  const plan = useQuery({
-    queryKey: ['building-floor-plan', index.layout.id, planId],
-    queryFn: () => loadFloorPlan(index.layout.id, planId),
-    enabled: size != null,
-    staleTime: Infinity,
-  })
-
-  if (!level || !size) return null
-  const panels = index.layout.panels.filter((p) => p.level === levelId && p.pos)
-  const r = Math.max(5, size.w / 120)
-  // Encima de todo: el ubicado, después los medidos y su cadena.
-  const weight = (p: BuildingPanel) => {
-    const key = buildingPanelKey(p)
-    return key === locatedKey ? 3 : index.measured.has(key) ? 2 : chainKeys.has(key) ? 1 : 0
-  }
-  const ordered = [...panels].sort((a, b) => weight(a) - weight(b))
-
-  return (
-    <div className="overflow-hidden rounded-xl border border-border/70 bg-white">
-      <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2">
-        <p className="text-[12px] font-semibold text-foreground">
-          {level.label} <span className="font-normal text-text-muted">· plano de distribución de tableros</span>
-        </p>
-        <span className="text-[10px] text-text-muted">{panels.length} en el plano</span>
-      </div>
-      <div className="relative" style={{ aspectRatio: `${size.w} / ${size.h}` }}>
-        {plan.isLoading && (
-          <div className="absolute inset-0 flex items-center justify-center">
-            <div className="h-6 w-6 animate-spin rounded-full border-[3px] border-primary border-t-transparent" />
-          </div>
-        )}
-        {plan.isError && <p className="absolute inset-0 flex items-center justify-center text-xs text-warning">No se pudo cargar el plano</p>}
-        <svg viewBox={`0 0 ${size.w} ${size.h}`} className="absolute inset-0 h-full w-full" role="img" aria-label={`Plano de ${level.label} con sus tableros`}>
-          {plan.data && <path d={plan.data.d} fill="none" stroke={PLAN_STROKE} strokeWidth={1} vectorEffect="non-scaling-stroke" />}
-          {ordered.map((panel) => {
-            const key = buildingPanelKey(panel)
-            const [cx, cy] = panel.pos!
-            const network = index.measured.get(key)
-            const isLocated = key === locatedKey
-            const highlighted = isLocated || chainKeys.has(key) || network != null
-            const select = () => onPick(panel)
-            return (
-              <g
-                key={key}
-                role="button"
-                tabIndex={0}
-                aria-label={`${panel.code}${network ? ', con medidor' : ', sin medidor'}`}
-                onClick={select}
-                onKeyDown={onActivate(select)}
-                className="cursor-pointer focus:outline-none"
-              >
-                <title>{`${panel.code}${network ? ' · con medidor: clic para ver su red' : ''}`}</title>
-                {isLocated && (
-                  <circle cx={cx} cy={cy} r={r * 1.7} className="building-ping" fill="none" stroke={MEASURED} strokeWidth={2} vectorEffect="non-scaling-stroke" />
-                )}
-                <circle
-                  cx={cx}
-                  cy={cy}
-                  r={isLocated ? r * 1.5 : network ? r * 1.3 : r}
-                  fill={isLocated || network ? MEASURED : '#FFFFFF'}
-                  stroke={highlighted ? MEASURED : UNMEASURED}
-                  strokeWidth={highlighted ? 2.5 : 1.5}
-                  vectorEffect="non-scaling-stroke"
-                />
-                {highlighted && (
-                  <text
-                    x={cx + r * 2}
-                    y={cy + r * 0.9}
-                    fontSize={r * (isLocated ? 2.8 : 2.2)}
-                    fontFamily="JetBrains Mono, monospace"
-                    fontWeight={isLocated || network ? 700 : 600}
-                    fill={isLocated || network ? '#1C1C1E' : '#4D5A63'}
-                    stroke="#FFFFFF"
-                    strokeWidth={r * 0.8}
-                    paintOrder="stroke"
-                  >
-                    {panel.code}
-                  </text>
-                )}
-              </g>
-            )
-          })}
-        </svg>
-      </div>
-    </div>
-  )
-}
-
-// ─── Ficha del tablero ubicado ──────────────────────────────────────────────
-
-interface LocationCardProps {
-  index: BuildingIndex
-  panel: BuildingPanel
-  chain: BuildingPanel[]
-  onPick: (panel: BuildingPanel) => void
-}
-
-function LocationCard({ index, panel, chain, onPick }: LocationCardProps) {
-  const key = buildingPanelKey(panel)
-  const own = index.measured.get(key)
-  const upstream = own ? null : measuredBy(index, key)
-  const children = childrenOf(index, key)
-  const facts = [
-    ['Tensión', panel.voltage],
-    ['Potencia instalada', panel.pi],
-    ['Máxima demanda', panel.md],
-    ['Montaje', panel.mount],
-  ].filter((fact): fact is [string, string] => fact[1] != null)
-
-  return (
-    <div className="animate-fade-in rounded-xl border border-border/70 bg-white p-3.5">
-      <div className="flex items-start justify-between gap-3">
+    <section aria-label={`${panel.name} no está en el edificio`} className="overflow-hidden rounded-xl border border-border/70 bg-white">
+      <div className="flex items-start justify-between gap-3 border-b border-border/60 px-3 py-2.5">
         <div className="min-w-0">
-          <p className="label-executive">{levelLabelOf(index, panel)}</p>
-          <h3 className="mt-0.5 truncate font-mono text-base font-semibold text-foreground">{panel.code}</h3>
-          {panel.label && <p className="text-[11px] text-text-muted">En el plano dice «{panel.label}»</p>}
+          <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-text-muted">
+            <MapPinOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            No está en el edificio
+          </p>
+          <h3 className="mt-0.5 truncate text-sm font-semibold text-foreground">{panel.name}</h3>
         </div>
-        <span
-          className={cn(
-            'shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold',
-            own ? 'bg-primary-light text-primary' : 'bg-black/[0.05] text-text-secondary'
-          )}
-        >
-          {own ? 'Con medidor' : 'Sin medidor'}
-        </span>
-      </div>
-
-      {!own && (
-        <>
-          <p className="mt-2 text-[12px] leading-relaxed text-text-secondary">
-            {upstream ? (
-              <>
-                No tiene medidor propio. Su energía pasa por <span className="font-mono font-semibold text-foreground">{upstream.panel.code}</span> (
-                {levelLabelOf(index, upstream.panel)}), que sí lo tiene.
-              </>
-            ) : chain.length > 1 ? (
-              'Ni este tablero ni los que lo alimentan tienen medidor en la plataforma.'
-            ) : (
-              'No tiene medidor en la plataforma.'
-            )}
-          </p>
-          {upstream && <InsightAction onClick={() => onPick(upstream.panel)}>Ver el plano y la red de {upstream.network.name}</InsightAction>}
-        </>
-      )}
-
-      <div className="mt-3">
-        <p className="text-[10px] font-semibold uppercase tracking-wider text-text-muted">Cómo le llega la energía</p>
-        {chain.length > 1 ? (
-          <ol className="mt-1 flex flex-wrap items-center gap-x-1 gap-y-1 text-[11px]">
-            {chain.map((p, i) => {
-              const isSelf = buildingPanelKey(p) === key
-              return (
-                <li key={buildingPanelKey(p)} className="inline-flex items-center gap-1">
-                  {i > 0 && <ChevronRight className="h-3 w-3 text-text-muted" aria-hidden="true" />}
-                  <button
-                    type="button"
-                    onClick={() => onPick(p)}
-                    disabled={isSelf}
-                    className={cn(
-                      'rounded-md px-1.5 py-0.5 text-left transition-colors',
-                      isSelf ? 'bg-primary-light text-foreground' : 'hover:bg-primary/5 hover:text-primary'
-                    )}
-                  >
-                    <span className="font-mono font-semibold">{p.code}</span>
-                    <span className="text-text-muted"> · {levelLabelOf(index, p)}</span>
-                  </button>
-                </li>
-              )
-            })}
-          </ol>
+        {value ? (
+          <span className="shrink-0 pt-3 font-mono text-[12px] font-semibold tabular-nums text-foreground">{value}</span>
         ) : (
-          <p className="mt-1 text-[11px] text-text-muted">
-            {panel.feed ? `Según el unifilar: «${panel.feed}».` : 'Los unifilares no dicen qué tablero lo alimenta.'}
-          </p>
-        )}
-        {chain.length > 1 && panel.feed && <p className="mt-1 text-[11px] text-text-muted">Según el unifilar: «{panel.feed}».</p>}
-        {children.length > 0 && (
-          <p className="mt-2 text-[11px] text-text-secondary">
-            Alimenta a {children.length} {children.length === 1 ? 'tablero' : 'tableros'}:{' '}
-            {children.slice(0, 6).map((child, i) => (
-              <span key={buildingPanelKey(child)}>
-                {i > 0 && ', '}
-                <button type="button" onClick={() => onPick(child)} className="font-mono font-semibold text-foreground hover:text-primary hover:underline">
-                  {child.code}
-                </button>
-              </span>
-            ))}
-            {children.length > 6 ? ` y ${children.length - 6} más` : ''}
-          </p>
+          panel.status === 'loading' && <span className="mt-4 h-3 w-16 shrink-0 animate-pulse rounded bg-muted" />
         )}
       </div>
-
-      {facts.length > 0 && (
-        <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 border-t border-border/60 pt-3 text-[11px]">
-          {facts.map(([label, value]) => (
-            <div key={label}>
-              <dt className="text-text-muted">{label}</dt>
-              <dd className="font-mono font-semibold text-foreground">{value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-      {!panel.pos && panel.level && (
-        <p className="mt-2 text-[11px] text-text-muted">No aparece en el plano de planta: el piso sale del unifilar.</p>
-      )}
-    </div>
+      <div className="space-y-1 px-3 py-2.5">
+        <p className="text-[12.5px] text-text-secondary">{absenceText(absence)}</p>
+        <p className="text-[11px] text-text-muted">{absenceHint(absence)}</p>
+      </div>
+      <div className="border-t border-border/60">{children}</div>
+    </section>
   )
 }
 
@@ -715,11 +386,28 @@ interface BuildingLocationInsightProps {
   onOpen?: () => void
 }
 
-/** Dónde está lo elegido en la red: piso, de quién cuelga y a quién alimenta, según los planos. */
+/** Está medido o cuelga de uno medido: es de los que se muestran en el edificio. */
+function isActiveKey(index: BuildingIndex, key: string): boolean {
+  let current: string | undefined = key
+  const seen = new Set<string>()
+  while (current != null && !seen.has(current)) {
+    if (index.measured.has(current)) return true
+    seen.add(current)
+    current = index.parentOf.get(current)
+  }
+  return false
+}
+
+/**
+ * Dónde está lo elegido en la red: piso, de quién cuelga y a quién alimenta,
+ * según los planos. Como en el edificio, solo nombra tableros activos (medidos
+ * o que cuelgan de uno medido).
+ */
 export function BuildingLocationInsight({ index, panel, isPoint = false, onOpen }: BuildingLocationInsightProps) {
   const key = index.codeByPanelId.get(panel.id)
   const inPlans = key ? index.panels.get(key) : undefined
-  const parent = inPlans?.parent ? index.panels.get(normalizePanelCode(inPlans.parent)) : undefined
+  const parentKey = key ? index.parentOf.get(key) : undefined
+  const parent = parentKey && isActiveKey(index, parentKey) ? index.panels.get(parentKey) : undefined
   const children = key ? childrenOf(index, key) : []
   const at = (p: BuildingPanel) => `${p.code} · ${levelLabelOf(index, p)}`
 
@@ -736,7 +424,7 @@ export function BuildingLocationInsight({ index, panel, isPoint = false, onOpen 
           ) : (
             <>
               <DetailRow label="Piso" value={levelLabelOf(index, inPlans)} />
-              <DetailRow label="Lo alimenta" value={parent ? at(parent) : 'Sin dato en los planos'} />
+              {parent && <DetailRow label="Lo alimenta" value={at(parent)} />}
               {children.length > 0 && (
                 <DetailRow
                   label="Alimenta a"

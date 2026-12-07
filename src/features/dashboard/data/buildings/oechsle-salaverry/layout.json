@@ -1,0 +1,73 @@
+{
+  "id": "oechsle-salaverry",
+  "name": "Oechsle Salaverry",
+  "source": "Diagrama unifilar «as built» de la Multitienda Oechsle Salaverry: sistema eléctrico, tableros generales, diagramas de cada tablero y diagrama de montantes",
+  "levels": [
+    { "id": "azotea", "label": "Azotea · piso 7", "plan": "azotea" },
+    { "id": "piso-6", "label": "Piso 6 · cuarto de ascensores", "plan": "piso-6" },
+    { "id": "piso-5", "label": "Piso 5 · estacionamientos", "plan": "piso-5" },
+    { "id": "piso-4", "label": "Piso 4 · estacionamientos", "plan": "piso-4" },
+    { "id": "piso-3", "label": "Piso 3", "plan": "piso-3" },
+    { "id": "piso-2", "label": "Piso 2", "plan": "piso-2" },
+    { "id": "piso-1", "label": "Piso 1", "plan": "piso-1" },
+    { "id": "sotano-1", "label": "Sótano 1", "plan": "sotano-1" },
+    { "id": "sotano-2", "label": "Sótano 2", "plan": "sotano-2" }
+  ],
+  "plans": {},
+  "panels": [
+    { "code": "TG-TR1", "level": "sotano-1", "feed": "Transformador TR-1 (630 kVA, 0.40-0.23 kV)", "voltage": "380-220 V", "mount": "Autosoportado" },
+    { "code": "TG-TR2", "level": "sotano-1", "feed": "Transformador TR-2 (1250 kVA, 0.46 kV): aire acondicionado", "voltage": "460 V", "mount": "Autosoportado" },
+    { "code": "TTA-TR1", "level": "sotano-1", "parent": "TG-TR1", "feed": "Entrada normal desde la barra de TG-TR1; la de emergencia, del grupo electrógeno (TG-E)", "mount": "Autosoportado" },
+    { "code": "TGE-TR1", "level": "sotano-1", "parent": "TTA-TR1", "feed": "Salida de la transferencia automática TTA-TR1", "mount": "Autosoportado" },
+    { "code": "TG-E", "level": null, "feed": "Grupo electrógeno 300 kW: alimenta la entrada de emergencia de TTA-TR1", "mount": "Adosado" },
+    { "code": "TF-BS", "level": "sotano-1", "parent": "TG-TR1", "feed": "Según el diagrama de montantes" },
+    { "code": "TF-BA", "level": "sotano-1", "parent": "TG-TR1", "feed": "Según el diagrama de montantes" },
+    { "code": "TACI", "level": "sotano-1", "parent": "TG-TR1", "feed": "Según el diagrama de montantes" },
+
+    { "code": "TD-A1", "level": "piso-2", "parent": "TG-TR1", "feed": "Alimentador 1 de TG-TR1" },
+    { "code": "TD-A2", "level": "piso-2", "parent": "TG-TR1", "feed": "Alimentador 2 de TG-TR1" },
+    { "code": "TD-T1", "level": "piso-2", "parent": "TG-TR1", "feed": "Alimentador 3 de TG-TR1" },
+    { "code": "TD-A4", "level": null, "parent": "TG-TR1", "feed": "Alimentador 4 de TG-TR1" },
+    { "code": "TD-A3", "level": "piso-3", "parent": "TG-TR1", "feed": "Alimentador 5 de TG-TR1" },
+    { "code": "TD-T2", "level": "piso-2", "parent": "TG-TR1", "feed": "Alimentador 6 de TG-TR1" },
+    { "code": "TD-T3", "level": "piso-3", "parent": "TG-TR1", "feed": "Alimentador 7 de TG-TR1" },
+    { "code": "TD-TFIN", "level": "piso-2", "label": "TD-FIN", "parent": "TG-TR1", "feed": "Alimentador 8 de TG-TR1" },
+
+    { "code": "TDE-A1", "level": "piso-2", "parent": "TGE-TR1", "feed": "Circuito 1E de TGE-TR1" },
+    { "code": "TDE-A2", "level": "piso-2", "parent": "TGE-TR1", "feed": "Circuito 2E de TGE-TR1" },
+    { "code": "TDE-A3", "level": "piso-3", "parent": "TGE-TR1", "feed": "Circuito 3E de TGE-TR1" },
+    { "code": "TDE-A4", "level": null, "parent": "TGE-TR1", "feed": "Circuito 4E de TGE-TR1" },
+    { "code": "TD-UPS1", "level": null, "parent": "TGE-TR1", "feed": "Circuito 5E de TGE-TR1 (UPS 45 kVA, sistema de cómputo)" },
+    { "code": "TD-UPS2", "level": null, "parent": "TGE-TR1", "feed": "Circuito 6E de TGE-TR1 (UPS 18 kVA, sistema de seguridad)" },
+    { "code": "TDF-AAE", "level": null, "parent": "TGE-TR1", "feed": "Circuito 7E de TGE-TR1" },
+    { "code": "TD-CR1", "level": "piso-2", "label": "TD-CR", "parent": "TGE-TR1", "feed": "Circuito 8E de TGE-TR1" },
+    { "code": "TD-CR2", "level": null, "parent": "TGE-TR1", "feed": "Circuito 9E de TGE-TR1" },
+    { "code": "TD-FE", "level": "piso-2", "label": "TDF-FE", "parent": "TGE-TR1", "feed": "Circuito 10E de TGE-TR1" },
+    { "code": "TAB-SOT2", "level": "sotano-2", "parent": "TGE-TR1", "feed": "Circuito 9E de TGE-TR1, según su diagrama (el cuadro de TGE-TR1 pone ahí a TD-CR2)" },
+
+    { "code": "TD-ST4", "level": null, "parent": "TD-UPS1", "feed": "Salida de la UPS de TD-UPS1" },
+    { "code": "TD-ST1", "level": "piso-2", "parent": "TD-ST4", "feed": "Circuito C4 de TD-ST4" },
+    { "code": "TD-ST2", "level": "piso-2", "parent": "TD-ST4", "feed": "Circuito C4 de TD-ST4" },
+    { "code": "TD-ST3", "level": "piso-3", "parent": "TD-ST4", "feed": "Circuito C5 de TD-ST4" },
+    { "code": "TD-SFIN", "level": "piso-2", "parent": "TD-ST4", "feed": "Circuito C6 de TD-ST4 (su propio diagrama dice C4 de TD-ST2)" },
+    { "code": "TD-SG2", "level": "piso-2", "parent": "TD-UPS2", "feed": "Salida de la UPS de TD-UPS2" },
+    { "code": "TD-SG1", "level": "piso-2", "parent": "TD-SG2", "feed": "Circuito C3 de TD-SG2" },
+    { "code": "TD-SG3", "level": "piso-3", "feed": "Solo figura en el diagrama de montantes" },
+
+    { "code": "TF-ASC1", "level": "piso-6", "parent": "TD-FE", "feed": "Circuito 7 de TD-FE" },
+    { "code": "TF-ASC2", "level": "piso-6", "parent": "TD-FE", "feed": "Circuito 8 de TD-FE" },
+
+    { "code": "TDF-CH", "level": "azotea", "parent": "TG-TR2", "feed": "Circuitos C-1 y C-2 de TG-TR2 (chillers 1 y 2)" },
+    { "code": "TF-BAHP", "level": "azotea", "parent": "TG-TR2", "feed": "Circuito C-3 de TG-TR2" },
+    { "code": "TF-BAHS", "level": "azotea", "parent": "TG-TR2", "feed": "Circuito C-4 de TG-TR2" },
+    { "code": "TF-UMAS1", "level": null, "parent": "TG-TR2", "feed": "Circuito C-5 de TG-TR2 (UMA-1-02)" },
+    { "code": "TF-UMAS2", "level": null, "parent": "TG-TR2", "feed": "Circuito C-6 de TG-TR2 (UMA-1-03)" },
+    { "code": "TF-VM", "level": null, "parent": "TG-TR2", "feed": "Circuito C-7 de TG-TR2 (UMA-1-04)" },
+    { "code": "SUBTD-TG-TR2", "level": null, "label": "SUB-TG-TR2", "parent": "TG-TR2", "feed": "Circuito C-8 de TG-TR2, por el transformador de 400 kVA (0.46/0.40-0.23 kV)" },
+    { "code": "TDF-AA1", "level": null, "parent": "SUBTD-TG-TR2", "feed": "Circuito C1 de SUBTD-TG-TR2" },
+    { "code": "TD-F", "level": "piso-2", "label": "TDF-F", "parent": "SUBTD-TG-TR2", "feed": "Circuito C2 de SUBTD-TG-TR2" },
+
+    { "code": "TD-ES", "level": "piso-4", "feed": "Desde el centro comercial" },
+    { "code": "TDE-ES", "level": "piso-4", "feed": "Desde el centro comercial" }
+  ]
+}

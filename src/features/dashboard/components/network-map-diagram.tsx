@@ -51,7 +51,7 @@ type RowItem =
   | { kind: 'skeleton'; key: string }
   | { kind: 'message'; key: string; text: string; tone: 'muted' | 'warning' }
 
-function buildRows(panel: NetworkPanelNode, expanded: boolean, labels: NetworkDiagramLabels): RowItem[] {
+function pointRows(panel: NetworkPanelNode, expanded: boolean, labels: NetworkDiagramLabels): RowItem[] {
   if (panel.status === 'loading') {
     return [0, 1, 2].map((i): RowItem => ({ kind: 'skeleton', key: `${panel.key}-skeleton-${i}` }))
   }
@@ -77,6 +77,12 @@ function buildRows(panel: NetworkPanelNode, expanded: boolean, labels: NetworkDi
     })
   }
   return rows
+}
+
+/** Las filas de la columna: sus puntos y, al final, las notas de la columna (`columnNotes`). */
+function buildRows(panel: NetworkPanelNode, expanded: boolean, labels: NetworkDiagramLabels, notes: readonly string[] = []): RowItem[] {
+  const noteRows = notes.map((text, i): RowItem => ({ kind: 'message', key: `${panel.key}-note-${i}`, text, tone: 'muted' }))
+  return [...pointRows(panel, expanded, labels), ...noteRows]
 }
 
 function strokeOf(view: NodeView): { color: string; dashed: boolean } {
@@ -137,6 +143,11 @@ interface NetworkMapDiagramProps {
    * Por defecto, el del Mapa de Red; el mapa del Dashboard General, más angosto, usa menos.
    */
   minColumnWidth?: number
+  /**
+   * Filas de texto al final de cada columna, por id de tablero (en el edificio, lo
+   * que cuelga de ese tablero sin medidor propio). Sin esto, ninguna.
+   */
+  columnNotes?: ReadonlyMap<number, readonly string[]>
   /** Unidad y palabras de la red: la eléctrica por defecto; el Dashboard General también dibuja la de agua. */
   resourceText?: NetworkResourceText
 }
@@ -163,6 +174,7 @@ export function NetworkMapDiagram({
   showSede = true,
   labels = SEDE_DIAGRAM_LABELS,
   minColumnWidth,
+  columnNotes,
   resourceText = ENERGY_NETWORK_TEXT,
 }: NetworkMapDiagramProps) {
   const [hovered, setHovered] = useState<NetworkSelection | null>(null)
@@ -187,9 +199,9 @@ export function NetworkMapDiagram({
           )
         })
         const expanded = expandedOverrides.get(panel.id) ?? autoExpand
-        return { panel, rows: buildRows(panel, expanded, labels) }
+        return { panel, rows: buildRows(panel, expanded, labels, columnNotes?.get(panel.id)) }
       }),
-    [model.panels, expandedOverrides, selection, view.points, compareColors, labels]
+    [model.panels, expandedOverrides, selection, view.points, compareColors, labels, columnNotes]
   )
 
   const layout = useMemo(() => {

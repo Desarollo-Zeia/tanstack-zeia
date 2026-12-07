@@ -4,9 +4,11 @@ import {
   chainOf,
   childrenOf,
   codeCandidates,
+  codeTokens,
   defaultBuildingPanel,
   findBuildingId,
   indexBuilding,
+  levelTag,
   locateInBuilding,
   measuredBy,
   normalizePanelCode,
@@ -104,6 +106,24 @@ describe('findBuildingId', () => {
     expect(findBuildingId('Salaverry', ['SANNA'])).toBeNull()
     expect(findBuildingId(null, ['SANNA'])).toBeNull()
   })
+
+  it('reconoce la tienda Oechsle de Salaverry, con la empresa como Oechsle o como Tiendas Peruanas', () => {
+    expect(findBuildingId('Salaverry', ['TIENDAS PERUANAS S.A.'])).toBe('oechsle-salaverry')
+    expect(findBuildingId('Salaverry', ['Oechsle'])).toBe('oechsle-salaverry')
+    expect(findBuildingId('Oechsle Salaverry', [])).toBe('oechsle-salaverry')
+    expect(findBuildingId('Primavera', ['Oechsle'])).toBeNull()
+  })
+})
+
+describe('levelTag', () => {
+  it('sigla de cada nivel: sótanos con su número, pisos y azotea', () => {
+    const tag = (id: string, label = id) => levelTag({ id, label, plan: id })
+    expect(tag('semisotano', 'Semisótano')).toBe('SS')
+    expect(tag('sotano-1', 'Sótano 1')).toBe('S1')
+    expect(tag('sotano-2', 'Sótano 2')).toBe('S2')
+    expect(tag('piso-3', 'Piso 3')).toBe('P3')
+    expect(tag('azotea', 'Azotea · piso 7')).toBe('AZ')
+  })
 })
 
 describe('indexBuilding', () => {
@@ -141,6 +161,15 @@ describe('codeCandidates', () => {
   })
 })
 
+describe('codeTokens', () => {
+  it('saca los códigos del nombre como están escritos: así se dice qué se buscó en los planos', () => {
+    expect(codeTokens('Tablero Fuerza y Control Bomba agua Fria (TFC-BAF)')).toEqual(['TFC-BAF'])
+    expect(codeTokens('Tablero General TG-RT')).toEqual(['TG-RT'])
+    expect(codeTokens('Tablero TGA (N)')).toEqual([])
+    expect(codeTokens('Tablero Bombas')).toEqual([])
+  })
+})
+
 describe('cadena de alimentación', () => {
   const index = indexBuilding(LAYOUT, modelOf([panelNode(5, 'TG-E1')]))
 
@@ -157,7 +186,7 @@ describe('cadena de alimentación', () => {
     expect(childrenOf(index, 'TGN2P').map((p) => p.code)).toEqual(['TE-P2.1', 'TE-P2.2'])
   })
 
-  it('no se cuelga si los planos tienen un ciclo', () => {
+  it('no se cuelga si los planos tienen un ciclo: lo corta y deja a uno como inicio', () => {
     const loop = indexBuilding(
       {
         ...LAYOUT,
@@ -168,7 +197,10 @@ describe('cadena de alimentación', () => {
       },
       modelOf([])
     )
-    expect(chainOf(loop, 'TA').map((p) => p.code)).toEqual(['TB', 'TA'])
+    // Los dos alimentan a uno: queda como inicio el primero por código
+    expect(chainOf(loop, 'TA').map((p) => p.code)).toEqual(['TA'])
+    expect(chainOf(loop, 'TB').map((p) => p.code)).toEqual(['TA', 'TB'])
+    expect(childrenOf(loop, 'TB')).toEqual([])
   })
 })
 
@@ -262,5 +294,28 @@ describe('planos de Sanna San Borja', () => {
         expect(panel.pos[1]).toBeLessThanOrEqual(size.h)
       }
     }
+  })
+})
+
+describe('datos de Oechsle Salaverry', () => {
+  it('cada tablero apunta a un piso que existe y cuelga de uno que está en los datos', async () => {
+    const layout = await loadBuildingLayout('oechsle-salaverry')
+    const levels = new Set(layout.levels.map((l) => l.id))
+    const codes = layout.panels.map((p) => p.code)
+    expect(new Set(codes).size).toBe(codes.length)
+    for (const panel of layout.panels) {
+      if (panel.level != null) expect(levels.has(panel.level), panel.code).toBe(true)
+      if (panel.parent) expect(codes, panel.code).toContain(panel.parent)
+    }
+  })
+
+  it('cruza los tableros con sus nombres en la plataforma', async () => {
+    const layout = await loadBuildingLayout('oechsle-salaverry')
+    const panels = [panelNode(4, 'TG-TR1'), panelNode(39, 'TG-TR2 (TF-AA) - HVAC'), panelNode(34, 'TTA-TR1'), panelNode(35, 'Tableros TGE-TR1')]
+    const index = indexBuilding(layout, modelOf(panels))
+
+    expect(panels.map((p) => index.codeByPanelId.get(p.id))).toEqual(['TGTR1', 'TGTR2', 'TTATR1', 'TGETR1'])
+    // La emergencia sale de TG-TR1, pasa por la transferencia automática y llega a TGE-TR1
+    expect(chainOf(index, 'TGETR1').map((p) => p.code)).toEqual(['TG-TR1', 'TTA-TR1', 'TGE-TR1'])
   })
 })
