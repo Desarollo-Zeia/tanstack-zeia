@@ -51,26 +51,28 @@ export function SedeRanking({ title, description, rows, onSelect, limit = 10, cl
                 type="button"
                 onClick={() => onSelect(row.id)}
                 title={`Ver solo ${row.name}`}
-                className="group grid w-full grid-cols-[1.25rem_minmax(0,11rem)_minmax(0,1fr)] items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors hover:bg-black/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 lg:grid-cols-[1.25rem_minmax(0,14rem)_minmax(0,1fr)]"
+                className="group grid w-full grid-cols-[1.25rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1 rounded-lg px-2 py-2 text-left transition-colors hover:bg-black/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:grid-cols-[1.25rem_minmax(0,11rem)_minmax(0,1fr)] lg:grid-cols-[1.25rem_minmax(0,14rem)_minmax(0,1fr)]"
               >
                 <span className="font-mono text-[11px] text-text-muted">{index + 1}</span>
                 <span className="truncate text-sm font-medium text-foreground group-hover:text-primary">{row.name}</span>
-                <span className="flex min-w-0 items-center gap-2">
-                  <span
-                    className="flex h-3 shrink-0 overflow-hidden rounded-full"
-                    style={{ width: `calc((100% - 9rem) * ${share})`, minWidth: 4 }}
-                  >
-                    {row.segments.map((segment) => (
-                      <span
-                        key={segment.label}
-                        title={segment.label}
-                        className="block h-full"
-                        style={{ width: `${row.total > 0 ? (segment.value / row.total) * 100 : 0}%`, backgroundColor: segment.color }}
-                      />
-                    ))}
+                {/* Todas las barras miden contra el mismo ancho; el monto va en una columna fija a la derecha */}
+                <span className="col-start-2 grid min-w-0 grid-cols-[minmax(0,1fr)_10.5rem] items-center gap-x-3 sm:col-start-auto">
+                  <span className="block min-w-0">
+                    <span className="flex h-3 overflow-hidden rounded-full" style={{ width: `${share * 100}%`, minWidth: 4 }}>
+                      {row.segments.map((segment) => (
+                        <span
+                          key={segment.label}
+                          title={segment.label}
+                          className="block h-full"
+                          style={{ width: `${row.total > 0 ? (segment.value / row.total) * 100 : 0}%`, backgroundColor: segment.color }}
+                        />
+                      ))}
+                    </span>
                   </span>
-                  <span className="shrink-0 font-mono text-xs font-semibold tabular-nums text-foreground">{row.totalLabel}</span>
-                  <DeltaText pct={row.change} className="shrink-0 text-[11px]" />
+                  <span className="flex min-w-0 items-baseline gap-2">
+                    <span className="truncate font-mono text-xs font-semibold tabular-nums text-foreground">{row.totalLabel}</span>
+                    <DeltaText pct={row.change} className="shrink-0 text-[11px]" />
+                  </span>
                 </span>
               </button>
             </li>

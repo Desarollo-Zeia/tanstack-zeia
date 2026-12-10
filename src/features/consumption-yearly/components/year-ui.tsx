@@ -166,7 +166,7 @@ export function DetailBlock({ label, children }: { label: string; children: Reac
 }
 
 export interface LegendItem {
-  kind: 'bar' | 'previous' | 'unsettled'
+  kind: 'bar' | 'previous' | 'unsettled' | 'average'
   label: string
   color?: string
 }
@@ -180,6 +180,8 @@ export function ChartLegend({ legend, notes, hint }: { legend: LegendItem[]; not
           <span key={item.label} className="inline-flex items-center gap-1.5 font-medium text-text-secondary">
             {item.kind === 'previous' ? (
               <span className="w-4 border-t-2 border-dashed border-[#4D5A63]/60" />
+            ) : item.kind === 'average' ? (
+              <span className="w-4 border-t-[1.5px] border-dotted border-foreground/45" />
             ) : (
               <span
                 className="h-2.5 w-2.5 rounded-sm"

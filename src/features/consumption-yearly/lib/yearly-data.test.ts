@@ -17,6 +17,7 @@ import {
   peakMonth,
   percentChange,
   pickMainCurrency,
+  rankMonths,
   resolveYear,
   sedeYearValues,
   yearValues,
@@ -221,5 +222,17 @@ describe('por sede', () => {
     expect(sedeYearValues(series, 67, 2025, 'monto', 'PEN').slice(7, 10)).toEqual([500, 600, 650])
     // Sin el ciclo vigente de la sede
     expect(sedeYearValues(series, 67, 2026, 'consumo', 'PEN', true).slice(7, 9)).toEqual([900, null])
+  })
+})
+
+describe('rankMonths', () => {
+  it('ordena los meses con dato de mayor a menor con su parte del año', () => {
+    const values = [100, null, 300, 100, null, null, null, null, null, null, null, 500]
+    expect(rankMonths(values, 2)).toEqual([
+      { month: 12, value: 500, share: 0.5 },
+      { month: 3, value: 300, share: 0.3 },
+    ])
+    // Empates: primero el mes más temprano
+    expect(rankMonths(values).map((m) => m.month)).toEqual([12, 3, 1])
   })
 })

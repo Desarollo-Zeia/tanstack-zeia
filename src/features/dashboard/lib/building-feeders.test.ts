@@ -14,6 +14,7 @@ import {
   floorRootView,
   floorSummaries,
   floorValue,
+  measuredFeeder,
 } from './building-feeders'
 import { EMPTY_NETWORK_MODEL, type NetworkMapModel, type NetworkPanelNode } from './network-map'
 
@@ -66,43 +67,49 @@ const LAYOUT: BuildingLayout = {
 const key = normalizePanelCode
 
 describe('activeDistribution', () => {
-  it('muestra los tableros con medidor y los que cuelgan de ellos; nada más', () => {
+  it('muestra solo los tableros con medidor', () => {
     const bombas = panelNode(3, 'Tablero Bombas')
     const panels = [panelNode(1, 'TGN-2°PISO'), panelNode(2, 'Tablero General TG-P1'), bombas]
     const distribution = activeDistribution(indexBuilding(LAYOUT, modelOf(panels)), panels)
 
     expect(distribution.roots).toEqual(['TGP1', 'TGN2P'])
-    expect(distribution.keys).toEqual(['TGP1', 'TGN2P', 'TEP21', 'TEP22', 'TX'])
-    // TG-E1 lo alimenta pero no tiene medidor: no se muestra. Tampoco TD-N1.1, TD-LAB ni T-MICRO.
+    // Los que cuelgan de TGN-2°PISO no tienen medidor: no se muestran (si su circuito se mide, son puntos)
+    expect(distribution.keys).toEqual(['TGP1', 'TGN2P'])
+    expect(distribution.keys).not.toContain('TEP21')
+    // TG-E1 lo alimenta pero no tiene medidor: tampoco
     expect(distribution.keys).not.toContain('TGE1')
-    // Los que no tienen medidor dicen cuál los mide (el más cercano hacia arriba)
-    expect(Object.fromEntries(distribution.measuredBy)).toEqual({ TEP21: 'TGN2P', TEP22: 'TGN2P', TX: 'TGN2P' })
-    expect(distribution.levelIds).toEqual(['piso-2', 'semisotano'])
+    expect(distribution.feederOf.size).toBe(0)
+    expect(distribution.levelIds).toEqual(['semisotano'])
     expect(distribution.hasUnknownLevel).toBe(false)
     // El de la plataforma que no está en los planos sigue disponible, sin piso
     expect(distribution.unplaced).toEqual([bombas])
   })
 
-  it('un medido que cuelga de otro medido va dentro de su rama', () => {
+  it('un medido que recibe energía de otro medido va después de él', () => {
     const panels = [panelNode(1, 'TG-E1'), panelNode(2, 'TGN-2°PISO')]
     const distribution = activeDistribution(indexBuilding(LAYOUT, modelOf(panels)), panels)
 
     expect(distribution.roots).toEqual(['TGE1'])
-    expect(distribution.keys).toEqual(['TGE1', 'TDN11', 'TGN2P', 'TEP21', 'TEP22', 'TX'])
-    expect(distribution.measuredBy.get('TDN11')).toBe('TGE1')
-    expect(distribution.measuredBy.get('TEP21')).toBe('TGN2P')
+    expect(distribution.keys).toEqual(['TGE1', 'TGN2P'])
+    expect(Object.fromEntries(distribution.feederOf)).toEqual({ TGN2P: 'TGE1' })
   })
 
-  it('el que no tiene medidor entre dos medidos se muestra: depende del de arriba', () => {
+  it('entre dos medidos, los sin medidor del medio se saltan', () => {
     const panels = [panelNode(1, 'TG-E1'), panelNode(2, 'TE-P2.2')]
     const index = indexBuilding(LAYOUT, modelOf(panels))
     const distribution = activeDistribution(index, panels)
-    const included = new Set(distribution.keys)
 
-    expect(included.has('TGN2P')).toBe(true)
-    expect(distribution.measuredBy.get('TGN2P')).toBe('TGE1')
-    expect(distribution.measuredBy.get('TX')).toBe('TEP22')
-    expect(activeRoute(index, included, 'TX')).toEqual(['TGE1', 'TGN2P', 'TEP22', 'TX'])
+    // TE-P2.2 recibe de TGN-2°PISO (sin medidor), que recibe de TG-E1
+    expect(distribution.keys).toEqual(['TGE1', 'TEP22'])
+    expect(distribution.feederOf.get('TEP22')).toBe('TGE1')
+    expect(measuredFeeder(index, new Set(['TGE1', 'TEP22']), 'TEP22')).toBe('TGE1')
+    expect(measuredFeeder(index, new Set(['TGE1', 'TEP22']), 'TGE1')).toBeUndefined()
+  })
+
+  it('la rama y lo que cuelga de un tablero, según los unifilares', () => {
+    const panels = [panelNode(1, 'TG-E1')]
+    const index = indexBuilding(LAYOUT, modelOf(panels))
+    expect(activeRoute(index, new Set(['TGE1', 'TGN2P', 'TEP22', 'TX']), 'TX')).toEqual(['TGE1', 'TGN2P', 'TEP22', 'TX'])
     expect(activeSubtree(index, 'TGN2P')).toEqual(new Set(['TGN2P', 'TEP21', 'TEP22', 'TX']))
   })
 
@@ -121,10 +128,11 @@ describe('floorSummaries', () => {
   const floors = floorSummaries(index, distribution)
   const floor = (id: string) => floors.find((f) => f.id === id)!
 
-  it('un resumen por piso del edificio, de arriba hacia abajo', () => {
+  it('un resumen por piso del edificio, de arriba hacia abajo, con sus tableros con medidor', () => {
     expect(floors.map((f) => f.id)).toEqual(['piso-2', 'piso-1', 'semisotano'])
     expect(floor('semisotano').keys).toEqual(['TGP1', 'TGN2P'])
-    expect(floor('piso-2').keys).toEqual(['TEP21', 'TEP22', 'TX'])
+    // Los del piso 2 cuelgan de TGN-2°PISO sin medidor propio: no se muestran
+    expect(floor('piso-2').keys).toEqual([])
     expect(floor('piso-1').keys).toEqual([])
   })
 
@@ -134,13 +142,20 @@ describe('floorSummaries', () => {
     expect(floor('piso-2').measured).toEqual([])
   })
 
-  it('dice de dónde le llega la energía: por el montante desde la acometida o desde otro piso', () => {
-    // TG-P1 y TGN-2°PISO no cuelgan de otro mostrado: les llega por el montante
+  it('dice de dónde le llega la energía: por el montante desde la acometida o desde otro piso con medidor', () => {
+    // TG-P1 y TGN-2°PISO no reciben de otro con medidor: les llega por el montante
     expect(floor('semisotano').fedFromSede).toBe(true)
-    expect(floor('semisotano').linkedFloors).toEqual(['piso-2'])
-    // Los del piso 2 cuelgan de TGN-2°PISO, en el semisótano
-    expect(floor('piso-2').fedFromSede).toBe(false)
-    expect(floor('piso-2').linkedFloors).toEqual(['semisotano'])
+    // Ninguno con medidor en otro piso: no hay conexión que marcar
+    expect(floor('semisotano').linkedFloors).toEqual([])
+
+    // TE-P2.2 (piso 2) recibe de TG-E1 (semisótano), saltando TGN-2°PISO, sin medidor
+    const linkedPanels = [panelNode(1, 'TG-E1'), panelNode(2, 'TE-P2.2')]
+    const linkedIndex = indexBuilding(LAYOUT, modelOf(linkedPanels))
+    const linked = floorSummaries(linkedIndex, activeDistribution(linkedIndex, linkedPanels))
+    const at = (id: string) => linked.find((f) => f.id === id)!
+    expect(at('semisotano').linkedFloors).toEqual(['piso-2'])
+    expect(at('piso-2').fedFromSede).toBe(false)
+    expect(at('piso-2').linkedFloors).toEqual(['semisotano'])
   })
 
   it('solo los pisos de los planos: lo que no tiene piso no se suma a ninguno', () => {
@@ -152,8 +167,8 @@ describe('floorSummaries', () => {
     expect(floorName(floor('semisotano'))).toBe('Semisótano')
     expect(floorValue(floor('semisotano'), 450, true)).toBe('400 kWh · 88.9%')
     expect(floorValue(floor('semisotano'), 450)).toBe('400 kWh · 89%')
-    expect(floorValue(floor('piso-2'), 450)).toBe('3 sin medidor')
-    expect(floorValue(floor('piso-1'), 450)).toBe('sin tableros activos')
+    expect(floorValue(floor('piso-2'), 450)).toBe('sin medidores')
+    expect(floorValue(floor('piso-1'), 450)).toBe('sin medidores')
     expect(floorIdOf(index, 'TEP21')).toBe('piso-2')
     // Sin piso en los planos, o fuera de ellos: no hay piso que abrir
     expect(floorIdOf(index, 'TDLAB')).toBeNull()
@@ -224,19 +239,19 @@ describe('buildingAbsences', () => {
     panelNode(6, 'TD-LAB'),
   ]
   const index = indexBuilding(layout, modelOf(panels))
-  const absences = buildingAbsences(index, activeDistribution(index, panels), panels)
+  const absences = buildingAbsences(index, panels)
   const absence = (name: string) => absences.find((a) => a.name === name)!
 
-  it('lista los tableros activos que no están en el edificio: primero los de la plataforma, después los sin medidor', () => {
+  it('lista solo los tableros con medidor que no se pueden poner en un piso', () => {
     expect(absences.map((a) => [a.name, a.reason])).toEqual([
       ['Tablero Bombas', 'not-in-plans'],
       ['Tablero Fuerza y Control Bomba agua Fria (TFC-BAF)', 'not-in-plans'],
       ['TG-P1', 'shared-code'],
       ['TD-LAB', 'no-floor'],
-      ['TD-AUX', 'no-floor'],
     ])
-    // Los que tienen su piso no están en la lista
+    // Los que tienen su piso no están en la lista, ni los sin medidor (TD-AUX)
     expect(absences.some((a) => a.panel === tgn || a.panel === tgp1)).toBe(false)
+    expect(absences.map((a) => a.name)).not.toContain('TD-AUX')
   })
 
   it('dice por qué no está, en una frase', () => {
@@ -249,21 +264,16 @@ describe('buildingAbsences', () => {
     expect(absence('TG-P1').sharedWith).toBe(tgp1)
     expect(absenceText(absence('TG-P1'))).toBe('Usa el mismo tablero de los planos (TG-P1) que Tablero General TG-P1, que es el que se muestra.')
     expect(absenceText(absence('TD-LAB'))).toBe('Está en los planos (TD-LAB), pero no dicen en qué piso.')
-    // El que no tiene medidor dice cuál lo mide
-    expect(absence('TD-AUX').panel).toBeNull()
-    expect(absence('TD-AUX').measuredBy).toBe(tgn)
-    expect(absenceText(absence('TD-AUX'))).toBe('No tiene medidor (lo mide TGN-2°PISO) y los planos no dicen en qué piso está.')
   })
 
   it('si todo tiene su piso, la lista está vacía', () => {
     const placed = [tgn, tgp1]
-    const placedIndex = indexBuilding(LAYOUT, modelOf(placed))
-    expect(buildingAbsences(placedIndex, activeDistribution(placedIndex, placed), placed)).toEqual([])
+    expect(buildingAbsences(indexBuilding(LAYOUT, modelOf(placed)), placed)).toEqual([])
   })
 })
 
 describe('edificio de Oechsle Salaverry', () => {
-  it('los tableros generales en el sótano 1 y, en cada piso, lo que cuelga de ellos', async () => {
+  it('los cuatro tableros generales con medidor en el sótano 1; los demás pisos sin medidores', async () => {
     const layout = await loadBuildingLayout('oechsle-salaverry')
     // Los tableros de la sede en la plataforma, con sus nombres de ahí
     const panels = [
@@ -280,30 +290,19 @@ describe('edificio de Oechsle Salaverry', () => {
     // Los cuatro con medidor están en el sótano 1; solo TG-TR1 y TG-TR2 vienen de un transformador
     expect(floor('sotano-1').measured.map((p) => p.id).sort((a, b) => a - b)).toEqual([4, 34, 35, 39])
     expect([...distribution.roots]).toEqual(['TGTR1', 'TGTR2'])
-    // Cada tablero sin medidor dice cuál lo mide: el más cercano hacia arriba
-    expect(distribution.measuredBy.get(key('TD-A1'))).toBe('TGTR1')
-    expect(distribution.measuredBy.get(key('TDE-A1'))).toBe('TGETR1')
-    expect(distribution.measuredBy.get(key('TD-ST1'))).toBe('TGETR1')
-    expect(distribution.measuredBy.get(key('TD-F'))).toBe('TGTR2')
-    expect(floor('piso-2').keys).toEqual(expect.arrayContaining([key('TD-A1'), key('TDE-A1'), key('TD-ST1'), key('TD-F')]))
-    expect(floor('piso-6').keys).toEqual([key('TF-ASC1'), key('TF-ASC2')])
-    expect(floor('azotea').keys).toEqual(expect.arrayContaining([key('TDF-CH'), key('TF-BAHP'), key('TF-BAHS')]))
-    // Los del estacionamiento vienen del centro comercial y el grupo electrógeno no cuelga de ninguno medido
-    expect(floor('piso-4').keys).toEqual([])
-    expect(distribution.keys).not.toContain(key('TG-E'))
-
-    // Lo que el unifilar no ubica en un piso se lista aparte, con quién lo mide
-    const absences = buildingAbsences(index, distribution, panels)
-    expect(absences.every((a) => a.panel == null && a.reason === 'no-floor')).toBe(true)
-    expect(absences.map((a) => a.name)).toEqual(expect.arrayContaining(['TD-UPS1', 'TF-UMAS1', 'TDE-A4']))
-    expect(absenceText(absences.find((a) => a.name === 'TD-UPS1')!)).toBe(
-      'No tiene medidor (lo mide Tableros TGE-TR1) y los planos no dicen en qué piso está.'
-    )
+    expect(distribution.keys).toEqual(['TGTR1', 'TGTR2', 'TTATR1', 'TGETR1'])
+    // La emergencia: TG-TR1 → TTA-TR1 → TGE-TR1
+    expect(Object.fromEntries(distribution.feederOf)).toEqual({ TTATR1: 'TGTR1', TGETR1: 'TTATR1' })
+    // Los tableros sin medidor (TD-A1, TF-ASC1…) no se dibujan
+    for (const id of ['piso-2', 'piso-6', 'azotea', 'sotano-2']) expect(floor(id).keys).toEqual([])
+    expect(floorValue(floor('piso-2'), 100)).toBe('sin medidores')
+    // Los cuatro tienen piso: no hay nada que listar aparte
+    expect(buildingAbsences(index, panels)).toEqual([])
   })
 })
 
 describe('edificio de Sanna San Borja', () => {
-  it('con varios medidos muestra todo lo que cuelga de ellos y nada más', async () => {
+  it('con varios medidos muestra esos y nada más', async () => {
     const layout = await loadBuildingLayout('sanna-san-borja')
     const panels = [
       panelNode(1, 'Tablero General TG-E2'),
@@ -316,27 +315,20 @@ describe('edificio de Sanna San Borja', () => {
     const distribution = activeDistribution(index, panels)
 
     expect([...distribution.roots].sort()).toEqual(['TESSHAFF', 'TGAN', 'TGE2', 'TGN2P', 'TGP1'])
-    // El TG-E2 llega del semisótano a la azotea
-    expect(distribution.keys).toContain(key('TF-AZ.1'))
-    expect(distribution.keys).toContain(key('TE-P4.1'))
-    expect(distribution.measuredBy.get(key('TD-D'))).toBe('TGAN')
-    // Lo que no depende de ninguno medido queda fuera
-    expect(distribution.keys).not.toContain('TGE1')
-    expect(distribution.keys).not.toContain(key('TE-P2.3'))
-
-    // La azotea recibe del TG-E2 (semisótano) por el montante
-    const floors = floorSummaries(index, distribution)
-    const azotea = floors.find((f) => f.id === 'azotea')!
-    expect(azotea.keys.length).toBeGreaterThan(5)
-    expect(azotea.linkedFloors).toContain('semisotano')
+    expect([...distribution.keys].sort()).toEqual(['TESSHAFF', 'TGAN', 'TGE2', 'TGN2P', 'TGP1'])
+    // Lo que cuelga de ellos sin medidor (TF-AZ.1, TE-P4.1, TD-D…) no se dibuja
+    expect(distribution.keys).not.toContain(key('TF-AZ.1'))
+    expect(distribution.keys).not.toContain(key('TD-D'))
+    const azotea = floorSummaries(index, distribution).find((f) => f.id === 'azotea')!
+    expect(azotea.keys).toEqual([])
   })
 
-  it('el de la bomba de agua fría no figura en los planos: se dice qué se buscó', async () => {
+  it('el de la bomba de agua fría tiene medidor y no figura en los planos: se lista y se dice qué se buscó', async () => {
     const layout = await loadBuildingLayout('sanna-san-borja')
     const baf = panelNode(6, 'Tablero Fuerza y Control Bomba agua Fria (TFC-BAF)')
     const panels = [panelNode(4, 'Tablero General TG-P1'), baf]
     const index = indexBuilding(layout, modelOf(panels))
-    const absences = buildingAbsences(index, activeDistribution(index, panels), panels)
+    const absences = buildingAbsences(index, panels)
 
     expect(absences.map((a) => a.panel)).toEqual([baf])
     expect(absenceText(absences[0])).toBe('No figura en los planos del edificio: buscamos «TFC-BAF» y no está.')

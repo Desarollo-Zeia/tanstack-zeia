@@ -4,10 +4,11 @@ import type { NetworkLayerView, SedeView } from './network-layers'
 import { formatKwh, formatShare, type NetworkPanelNode } from './network-map'
 
 /**
- * Distribución de los tableros activos del edificio (piloto), según los
- * unifilares: los que mide la plataforma y los que cuelgan de ellos. Los demás
- * tableros de los planos no se muestran. El gemelo del edificio
- * (`building-twin.ts`) dibuja esto piso por piso.
+ * Los tableros del edificio (piloto) que se muestran: solo los que mide la
+ * plataforma. Los que no tienen medidor (los que reciben energía de uno medido)
+ * no se dibujan: si su circuito se mide, ya aparecen como puntos de monitoreo
+ * del tablero que los alimenta. El gemelo del edificio (`building-twin.ts`)
+ * dibuja esto piso por piso.
  */
 
 /** Lo que no tiene piso en los planos (o no figura en ellos). */
@@ -17,12 +18,15 @@ export const NO_LEVEL_ROW = '__sin-piso__'
 type FeedsIndex = Pick<BuildingIndex, 'layout' | 'panels' | 'parentOf' | 'childKeys' | 'measured' | 'codeByPanelId'>
 
 export interface ActiveDistribution {
-  /** Donde empieza cada rama: tableros con medidor que no cuelgan de otro dibujado. */
+  /** Donde empieza cada rama: tableros con medidor que no reciben energía de otro con medidor. */
   roots: string[]
-  /** Todos los tableros dibujados, cada uno después del que lo alimenta (a lo ancho). */
+  /** Los tableros con medidor de los planos, cada uno después del que lo alimenta (a lo ancho). */
   keys: string[]
-  /** Tablero dibujado sin medidor → el tablero con medidor más cercano del que cuelga. */
-  measuredBy: ReadonlyMap<string, string>
+  /**
+   * Tablero con medidor → el tablero con medidor más cercano del que recibe energía
+   * según los unifilares (saltando los sin medidor que haya en el medio).
+   */
+  feederOf: ReadonlyMap<string, string>
   /** Tableros de la plataforma que no figuran en los planos: no tienen piso. */
   unplaced: NetworkPanelNode[]
   /** Pisos con algún tablero dibujado, de arriba hacia abajo. */
@@ -31,41 +35,23 @@ export interface ActiveDistribution {
   hasUnknownLevel: boolean
 }
 
-/**
- * Qué se muestra del edificio: cada tablero que mide la plataforma y, según los
- * unifilares, todos los que cuelgan de él (aunque no tengan medidor: su
- * energía pasa por uno que sí). Los que no dependen de ninguno medido quedan
- * fuera, también los que alimentan a uno medido.
- */
+/** Qué se muestra del edificio: los tableros que mide la plataforma, en el orden de los unifilares. */
 export function activeDistribution(index: FeedsIndex, panels: readonly NetworkPanelNode[]): ActiveDistribution {
-  const included = new Set<string>()
-  for (const start of index.measured.keys()) {
-    const stack = [start]
-    while (stack.length > 0) {
-      const key = stack.pop()!
-      if (included.has(key)) continue
-      included.add(key)
-      stack.push(...(index.childKeys.get(key) ?? []))
-    }
-  }
-
+  const included = new Set(index.measured.keys())
   const panelOf = (key: string) => index.panels.get(key)!
-  const parentIn = (key: string) => {
-    const parent = index.parentOf.get(key)
-    return parent != null && included.has(parent) ? parent : undefined
-  }
-  const roots = [...included].filter((key) => parentIn(key) == null).sort((a, b) => comparePanelCodes(panelOf(a), panelOf(b)))
-  // De lo que cuelga de un dibujado, todo se dibuja: alcanza con ir a lo ancho desde los inicios.
-  const keys = [...roots]
-  for (let i = 0; i < keys.length; i++) keys.push(...(index.childKeys.get(keys[i]) ?? []))
+  const byCode = (a: string, b: string) => comparePanelCodes(panelOf(a), panelOf(b))
 
-  const measuredBy = new Map<string, string>()
-  for (const key of keys) {
-    if (index.measured.has(key)) continue
-    let up = index.parentOf.get(key)
-    while (up != null && !index.measured.has(up)) up = index.parentOf.get(up)
-    if (up != null) measuredBy.set(key, up)
+  const feederOf = new Map<string, string>()
+  for (const key of included) {
+    const feeder = measuredFeeder(index, included, key)
+    if (feeder != null) feederOf.set(key, feeder)
   }
+  const fed = new Map<string, string[]>()
+  for (const [key, feeder] of feederOf) fed.set(feeder, [...(fed.get(feeder) ?? []), key])
+
+  const roots = [...included].filter((key) => !feederOf.has(key)).sort(byCode)
+  const keys = [...roots]
+  for (let i = 0; i < keys.length; i++) keys.push(...(fed.get(keys[i]) ?? []).sort(byCode))
 
   const order = new Map(index.layout.levels.map((level, i) => [level.id, i]))
   const levelIds = new Set<string>()
@@ -85,11 +71,26 @@ export function activeDistribution(index: FeedsIndex, panels: readonly NetworkPa
   return {
     roots,
     keys,
-    measuredBy,
+    feederOf,
     unplaced,
     levelIds: [...levelIds].sort((a, b) => order.get(a)! - order.get(b)!),
     hasUnknownLevel,
   }
+}
+
+/** El tablero con medidor más cercano del que recibe energía `key` según los unifilares. */
+export function measuredFeeder(
+  index: Pick<BuildingIndex, 'parentOf'>,
+  measured: ReadonlySet<string>,
+  key: string
+): string | undefined {
+  const seen = new Set([key])
+  let up = index.parentOf.get(key)
+  while (up != null && !measured.has(up) && !seen.has(up)) {
+    seen.add(up)
+    up = index.parentOf.get(up)
+  }
+  return up != null && measured.has(up) ? up : undefined
 }
 
 /** Del primer tablero dibujado de su rama hasta él (claves). */
@@ -116,7 +117,7 @@ export interface FloorSummary {
   /** Id del nivel en los planos. */
   id: string
   level: BuildingLevel
-  /** Tableros activos del piso (claves de los planos), cada uno después del que lo alimenta. */
+  /** Tableros con medidor del piso (claves de los planos), cada uno después del que lo alimenta. */
   keys: string[]
   /** Tableros con medidor del piso. */
   measured: NetworkPanelNode[]
@@ -124,20 +125,21 @@ export interface FloorSummary {
   kwh: number
   /** Algún tablero con medidor del piso todavía no trae su consumo. */
   isLoading: boolean
-  /** Algún tablero del piso no cuelga de otro mostrado: su energía llega por el montante desde la acometida. */
+  /** Algún tablero del piso no recibe energía de otro con medidor: le llega por el montante desde la acometida. */
   fedFromSede: boolean
   /**
-   * Pisos con los que se conecta según los unifilares: el de quien alimenta a
-   * uno de sus tableros y los de a quienes alimentan (`NO_LEVEL_ROW` si ese no
-   * tiene piso en los planos).
+   * Pisos con los que se conecta por tableros con medidor, según los unifilares: el
+   * del que alimenta a uno de sus tableros y los de a quienes alimentan
+   * (`NO_LEVEL_ROW` si ese no tiene piso en los planos).
    */
   linkedFloors: string[]
 }
 
-/** Cada piso del edificio, de arriba hacia abajo, con sus tableros activos. */
+/** Cada piso del edificio, de arriba hacia abajo, con sus tableros con medidor. */
 export function floorSummaries(index: FeedsIndex, distribution: ActiveDistribution): FloorSummary[] {
-  const included = new Set(distribution.keys)
   const roots = new Set(distribution.roots)
+  const fed = new Map<string, string[]>()
+  for (const [key, feeder] of distribution.feederOf) fed.set(feeder, [...(fed.get(feeder) ?? []), key])
   const levelIds = new Set(index.layout.levels.map((level) => level.id))
   const floorOf = (key: string) => {
     const level = index.panels.get(key)?.level
@@ -157,10 +159,10 @@ export function floorSummaries(index: FeedsIndex, distribution: ActiveDistributi
     })
     const linked = new Set<string>()
     for (const key of keys) {
-      const parent = index.parentOf.get(key)
-      if (parent != null && included.has(parent) && floorOf(parent) !== level.id) linked.add(floorOf(parent))
-      for (const child of index.childKeys.get(key) ?? []) {
-        if (included.has(child) && floorOf(child) !== level.id) linked.add(floorOf(child))
+      const feeder = distribution.feederOf.get(key)
+      if (feeder != null && floorOf(feeder) !== level.id) linked.add(floorOf(feeder))
+      for (const child of fed.get(key) ?? []) {
+        if (floorOf(child) !== level.id) linked.add(floorOf(child))
       }
     }
     return {
@@ -190,7 +192,7 @@ export function floorIdOf(index: Pick<BuildingIndex, 'panels' | 'levels'>, key: 
 
 /**
  * Piso que se abre sin nada elegido: el que tiene más tableros con medidor (con
- * empate, el de más arriba); si ninguno tiene, el primero con tableros activos.
+ * empate, el de más arriba); si ninguno tiene, el primero.
  * No depende del consumo: no cambia mientras carga.
  */
 export function defaultFloorId(floors: readonly FloorSummary[]): string | null {
@@ -201,8 +203,7 @@ export function defaultFloorId(floors: readonly FloorSummary[]): string | null {
 
 /** Lo que se dice de un piso en su rótulo y en la lectura del gemelo. */
 export function floorValue(floor: FloorSummary, totalKwh: number, precise = false): string {
-  if (floor.keys.length === 0) return 'sin tableros activos'
-  if (floor.measured.length === 0) return `${floor.keys.length} sin medidor`
+  if (floor.measured.length === 0) return 'sin medidores'
   if (floor.isLoading && floor.kwh === 0) return 'cargando…'
   const share = totalKwh > 0 ? (floor.kwh / totalKwh) * 100 : 0
   return `${formatKwh(floor.kwh)} kWh · ${precise ? formatShare(share) : `${Math.round(share)}%`}`
@@ -238,7 +239,7 @@ export function floorRootView(
 // ─── Lo que no se puede ubicar ──────────────────────────────────────────────
 
 /**
- * Por qué un tablero activo no aparece en el edificio:
+ * Por qué un tablero con medidor no aparece en el edificio:
  * - `not-in-plans`: su nombre en la plataforma no coincide con ningún tablero de los planos.
  * - `no-floor`: está en los planos, pero no dicen en qué piso.
  * - `shared-code`: otro tablero de la plataforma ya usa ese tablero de los planos.
@@ -247,9 +248,8 @@ export type AbsenceReason = 'not-in-plans' | 'no-floor' | 'shared-code'
 
 export interface BuildingAbsence {
   id: string
-  /** Tablero de la plataforma; null si es uno sin medidor de los planos. */
-  panel: NetworkPanelNode | null
-  /** Nombre a mostrar: el de la plataforma o el código de los planos. */
+  /** El tablero de la plataforma (tiene medidor). */
+  panel: NetworkPanelNode
   name: string
   reason: AbsenceReason
   /** Código de los planos con que se cruzó (`no-floor` y `shared-code`). */
@@ -258,24 +258,20 @@ export interface BuildingAbsence {
   searched: string[]
   /** El tablero de la plataforma que ya se muestra en ese lugar (`shared-code`). */
   sharedWith: NetworkPanelNode | null
-  /** Sin medidor: el tablero con medidor del que cuelga. */
-  measuredBy: NetworkPanelNode | null
 }
 
 /**
- * Tableros activos que no están en el gemelo, con el motivo: los de la
- * plataforma que no se pudieron ubicar y los sin medidor que cuelgan de uno
- * medido pero no tienen piso en los planos.
+ * Tableros con medidor que no están en el gemelo, con el motivo: para no
+ * esconder su consumo, se listan aparte. Los sin medidor no se listan.
  */
 export function buildingAbsences(
   index: FeedsIndex & Pick<BuildingIndex, 'levels'>,
-  distribution: ActiveDistribution,
   panels: readonly NetworkPanelNode[]
 ): BuildingAbsence[] {
   const absences: BuildingAbsence[] = []
   for (const panel of panels) {
     const key = index.codeByPanelId.get(panel.id)
-    const base = { id: `panel-${panel.id}`, panel, name: panel.name, searched: [], sharedWith: null, measuredBy: null }
+    const base = { id: `panel-${panel.id}`, panel, name: panel.name, searched: [], sharedWith: null }
     if (key == null) {
       absences.push({ ...base, reason: 'not-in-plans', code: null, searched: codeTokens(panel.name) })
       continue
@@ -284,21 +280,6 @@ export function buildingAbsences(
     const shown = index.measured.get(key)
     if (shown && shown.id !== panel.id) absences.push({ ...base, reason: 'shared-code', code, sharedWith: shown })
     else if (floorIdOf(index, key) == null) absences.push({ ...base, reason: 'no-floor', code })
-  }
-  for (const key of distribution.keys) {
-    if (index.measured.has(key) || floorIdOf(index, key) != null) continue
-    const by = distribution.measuredBy.get(key)
-    const code = index.panels.get(key)?.code ?? key
-    absences.push({
-      id: `key-${key}`,
-      panel: null,
-      name: code,
-      reason: 'no-floor',
-      code,
-      searched: [],
-      sharedWith: null,
-      measuredBy: by ? (index.measured.get(by) ?? null) : null,
-    })
   }
   return absences
 }
@@ -312,9 +293,6 @@ export function absenceText(absence: BuildingAbsence): string {
   }
   if (absence.reason === 'shared-code') {
     return `Usa el mismo tablero de los planos (${absence.code}) que ${absence.sharedWith?.name ?? 'otro tablero'}, que es el que se muestra.`
-  }
-  if (absence.panel == null) {
-    return `No tiene medidor${absence.measuredBy ? ` (lo mide ${absence.measuredBy.name})` : ''} y los planos no dicen en qué piso está.`
   }
   return `Está en los planos (${absence.code}), pero no dicen en qué piso.`
 }

@@ -13,11 +13,11 @@ export interface GeneralSearch {
   sede?: string
   /** Año (YYYY). Sin valor: el último año con ciclos. */
   anio?: string
-  /** Mes (1-12) elegido en la gráfica: el Mapa de Red muestra ese mes. Sin valor: el año completo. */
+  /** Mes (1-12) elegido en la gráfica: el detalle por sede (o por ciclo) muestra ese mes. Sin valor: el año completo. */
   mes?: string
   /** Lo que muestran las barras: consumo (`consumo`). Sin valor: el gasto en la moneda principal. */
   ver?: 'monto' | 'consumo'
-  /** Red del Mapa de Red: la de agua (`agua`). Sin valor: la eléctrica. */
+  /** Red del Mapa de Red: la de agua (`agua`). Sin uso mientras el mapa no está en la página (se acepta para no romper enlaces). */
   red?: 'agua'
 }
 
