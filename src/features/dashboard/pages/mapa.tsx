@@ -83,9 +83,37 @@ export function MapaPage() {
 
   // Primero lo que se ve: el diagrama (consumo) y la capa elegida; lo demás espera su turno.
   const { model } = useNetworkMap(sedeId, range, todayKey)
-  const power = useNetworkPower(sedeId, range, model, currentHeadquarter, todayKey, layer === 'potencia' ? 'high' : 'normal')
-  const unbalance = useNetworkUnbalance(sedeId, range, todayKey, layer === 'desbalance' ? 'high' : 'low')
-  const cost = useNetworkEnergyCost(sedeId, range, todayKey, layer === 'costo' ? 'high' : 'normal')
+  const resolved = resolveNetworkSelection(selection, model)
+  // Sin nada elegido no hay panel de detalle: el mapa se ve solo.
+  const inspected = resolved.kind === 'none' ? null : resolved
+
+  // Potencia, desbalance y cargos se piden solo cuando algo en pantalla los usa
+  // (su capa, el detalle o un panel lateral). Pedirlos de entrada le quitaba
+  // servidor al consumo de los tableros, que es lo que dibuja el mapa.
+  const powerNeeded = layer === 'potencia' || inspected != null || detail === 'comparar' || detail === 'curva'
+  const power = useNetworkPower(
+    sedeId,
+    range,
+    model,
+    currentHeadquarter,
+    todayKey,
+    layer === 'potencia' ? 'high' : 'normal',
+    powerNeeded
+  )
+  const unbalance = useNetworkUnbalance(
+    sedeId,
+    range,
+    todayKey,
+    layer === 'desbalance' ? 'high' : 'low',
+    layer === 'desbalance' || inspected != null
+  )
+  const cost = useNetworkEnergyCost(
+    sedeId,
+    range,
+    todayKey,
+    layer === 'costo' ? 'high' : 'normal',
+    layer === 'costo' || inspected != null
+  )
 
   // ─── Todas las sedes: lo más general (empresa → sedes → tableros) ────────
   // Mismos datos que el mapa de cada sede: al entrar a una ya está cargada.
@@ -95,11 +123,11 @@ export function MapaPage() {
     range,
     todayKey,
     layer === 'costo' || detail === 'sedes' ? 'high' : 'normal',
-    isAllSedes
+    // Un `billing-calculate` por sede: solo con la capa Costo o al comparar sedes.
+    isAllSedes && (layer === 'costo' || detail === 'sedes')
   )
   const companyView = useMemo(() => buildCompanyLayerView(layer, company, companyCost), [layer, company, companyCost])
 
-  const resolved = resolveNetworkSelection(selection, model)
 
   // ─── Vista Edificio (piloto): solo sedes con planos cargados en el frontend ──
   const { user } = useAuth()
@@ -123,8 +151,6 @@ export function MapaPage() {
   // No hay otra vista de la red: `?vista=` ya no cuenta.
   const showBuilding = buildingId != null
 
-  // Sin nada elegido no hay panel de detalle: el mapa se ve solo.
-  const inspected = resolved.kind === 'none' ? null : resolved
   const selectedPanel = resolved.kind === 'panel' || resolved.kind === 'point' ? resolved.panel : null
   const selectedPanelId = resolved.kind === 'point' ? resolved.panel.id : null
 

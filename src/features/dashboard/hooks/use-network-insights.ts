@@ -27,7 +27,9 @@ export function useNetworkPower(
   model: NetworkMapModel,
   headquarter: Headquarter | null,
   todayKey: string,
-  priority: RequestPriority
+  priority: RequestPriority,
+  /** Solo se pide cuando algo en pantalla la usa: así no le quita servidor al diagrama. */
+  enabled = true
 ): NetworkPowerState {
   const granularity = getPowerGranularity(range?.days ?? 1)
   const { data, isLoading, isError } = useQuery({
@@ -36,7 +38,7 @@ export function useNetworkPower(
       if (sedeId == null || !range) throw new Error('Missing parameters')
       return loadSedePower(sedeId, range.dateAfter, range.dateBefore, granularity, { todayKey, priority, signal })
     },
-    enabled: sedeId != null && range != null,
+    enabled: enabled && sedeId != null && range != null,
     staleTime: 5 * 60 * 1000,
   })
 
@@ -70,7 +72,8 @@ export function useNetworkUnbalance(
   sedeId: number | null,
   range: NetworkPeriodRange | null,
   todayKey: string,
-  priority: RequestPriority
+  priority: RequestPriority,
+  enabled = true
 ): NetworkUnbalanceState {
   const { data, isLoading, isError } = useQuery({
     queryKey: ['most-three-unbalanced', sedeId, range?.dateAfter ?? '', range?.dateBefore ?? ''],
@@ -78,7 +81,7 @@ export function useNetworkUnbalance(
       if (sedeId == null || !range) throw new Error('Missing parameters')
       return loadSedeUnbalance(sedeId, range.dateAfter, range.dateBefore, { todayKey, priority, signal })
     },
-    enabled: sedeId != null && range != null,
+    enabled: enabled && sedeId != null && range != null,
     staleTime: 5 * 60 * 1000,
   })
   const ranks = useMemo(() => rankUnbalance(data), [data])
@@ -135,7 +138,8 @@ export function useNetworkEnergyCost(
   sedeId: number | null,
   range: NetworkPeriodRange | null,
   todayKey: string,
-  priority: RequestPriority
+  priority: RequestPriority,
+  enabled = true
 ): NetworkCostState {
   const { data, isLoading, isError } = useQuery({
     queryKey: ['network-energy-charges', sedeId, range?.dateAfter ?? '', range?.dateBefore ?? ''],
@@ -143,7 +147,7 @@ export function useNetworkEnergyCost(
       if (sedeId == null || !range) throw new Error('Missing parameters')
       return loadEnergyCharges(sedeId, range.dateAfter, range.dateBefore, { todayKey, priority, signal })
     },
-    enabled: sedeId != null && range != null,
+    enabled: enabled && sedeId != null && range != null,
     staleTime: 5 * 60 * 1000,
   })
   const sede = useMemo(() => summarizeEnergyCost(data), [data])
