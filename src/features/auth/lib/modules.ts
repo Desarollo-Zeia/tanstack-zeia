@@ -10,6 +10,9 @@ export const ENERGY_HOME_URL = '/energia/dashboard/mapa'
  */
 export const GENERAL_DASHBOARD_URL = '/energia/dashboard/general'
 
+/** Asistente IA (chat sobre los datos de la empresa). Enlace fijo mientras el backend no envíe el módulo. */
+export const ASSISTANT_URL = '/energia/dashboard/asistente'
+
 /** Consumo Tarifario. El backend lo exige para dar los montos de luz por año (sin él, 403). */
 const TARIFARIO_URL = '/energia/dashboard/tarifario'
 

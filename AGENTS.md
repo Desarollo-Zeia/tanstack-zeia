@@ -116,6 +116,7 @@ All energy-related routes use the `/energia/` prefix (matching the API response)
 | `/energia/dashboard/comparador` | `src/routes/energia/dashboard/comparador.tsx` | Comparación por Día |
 | `/energia/dashboard/alertas` | `src/routes/energia/dashboard/alertas.tsx` | Alertas |
 | `/energia/dashboard/mapa` | `src/routes/energia/dashboard/mapa.tsx` | Mapa de Red: inicio de energía (topología sede → tableros → puntos con capas de consumo, potencia y desbalance; en las sedes con planos, el edificio). Llegada tras el login solo para quien no tiene el Dashboard General |
+| `/energia/dashboard/asistente` | `src/routes/energia/dashboard/asistente.tsx` | Asistente IA: chat sobre los datos de la empresa contra `zeia-ia/api_cliente.py` (`VITE_CHAT_API_URL`, ver `src/features/asistente/api/README.md`). Enlace fijo "Asistente IA" en el sidebar de energía (`ASSISTANT_URL`) mientras el backend no envíe el módulo |
 
 **Note**: The old routes `/login`, `/dashboard/*` have been REMOVED.
 
