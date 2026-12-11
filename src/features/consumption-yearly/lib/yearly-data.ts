@@ -194,6 +194,23 @@ export function peakMonth(values: Array<number | null>, minMonths = 3): number |
   return top.value > 0 ? top.month : null
 }
 
+export interface RankedMonth {
+  month: number
+  value: number
+  /** Parte del total del año (0 a 1). */
+  share: number
+}
+
+/** Los meses con dato de mayor a menor, con la parte del año que es cada uno. */
+export function rankMonths(values: Array<number | null>, limit = 3): RankedMonth[] {
+  const present = values.flatMap((v, i) => (v != null ? [{ month: i + 1, value: v }] : []))
+  const total = present.reduce((acc, m) => acc + m.value, 0)
+  return present
+    .sort((a, b) => b.value - a.value || a.month - b.month)
+    .slice(0, limit)
+    .map((m) => ({ ...m, share: total > 0 ? m.value / total : 0 }))
+}
+
 /** Motivos por los que el dato de un mes todavía puede cambiar o está incompleto. */
 const UNSETTLED_REASONS = new Set(['current_cycle', 'grace_period', 'missing_totals'])
 

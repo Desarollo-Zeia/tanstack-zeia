@@ -19,7 +19,7 @@ import {
 
 /**
  * Geometría del gemelo del edificio: una losa por piso, apiladas en
- * isométrico, con sus tableros activos contra la pared del fondo y el montante
+ * isométrico, con sus tableros con medidor contra la pared del fondo y el montante
  * en la esquina, que baja hasta la acometida. Las proporciones (planta 92 × 60,
  * 19 entre losas) siguen al gemelo de zeia-copilot-hackcis-2026 (licencia MIT,
  * ver `iso-kit.ts`). Todo en unidades del viewBox; el componente solo dibuja.

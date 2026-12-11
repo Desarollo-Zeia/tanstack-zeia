@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useRouterState } from '@tanstack/react-router'
-import { ChevronLeft, ChevronRight, LayoutDashboard, Network, Zap } from 'lucide-react'
+import { ChevronLeft, ChevronRight, LayoutDashboard, Network, Sparkles, Zap } from 'lucide-react'
 import { useAuth } from '@/features/auth/hooks/use-auth'
 import { useResource } from '@/features/auth/hooks/use-resource'
 import {
+  ASSISTANT_URL,
   ENERGY_HOME_URL,
   GENERAL_DASHBOARD_URL,
   getResourceModuleUrls,
@@ -78,6 +79,9 @@ export function SidebarNav({ collapsed = false, className, onNavigate }: Sidebar
   // si algún día llega en los módulos, no se duplica.
   const showGeneralLink =
     hasGeneralDashboard(user) && !getResourceModuleUrls(user, resource).includes(GENERAL_DASHBOARD_URL)
+  // Asistente IA: el backend aún no envía el módulo `asistente_ia`; si llega, no se duplica.
+  const showAssistantLink =
+    resource === 'energy' && !getResourceModuleUrls(user, 'energy').includes(ASSISTANT_URL)
 
   return (
     <nav className={className}>
@@ -103,6 +107,19 @@ export function SidebarNav({ collapsed = false, className, onNavigate }: Sidebar
             label="Mapa de Red"
             collapsed={collapsed}
             active={currentPath === ENERGY_HOME_URL}
+            onNavigate={onNavigate}
+          />
+        </div>
+      )}
+      {showAssistantLink && (
+        <div className="mb-1">
+          <SidebarLink
+            href={ASSISTANT_URL}
+            icon=""
+            iconNode={<Sparkles className="w-5 h-5 shrink-0" />}
+            label="Asistente IA"
+            collapsed={collapsed}
+            active={currentPath === ASSISTANT_URL}
             onNavigate={onNavigate}
           />
         </div>

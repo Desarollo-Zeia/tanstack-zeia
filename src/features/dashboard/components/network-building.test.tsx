@@ -58,9 +58,9 @@ function panel(id: number, name: string, kwh: number, points: NetworkPointNode[]
   }
 }
 
-// Plataforma de prueba: los tableros activos de la sede, con su nombre en la plataforma (562 kWh en total).
-// TGN-2°PISO (semisótano) alimenta a 4 tableros del piso 2 y TGA-N (semisótano) al TD-D; TG-RT (piso 1)
-// no alimenta a nadie; el de TFC-BAF no figura en los planos.
+// Plataforma de prueba: los tableros con medidor de la sede, con su nombre en la plataforma (562 kWh en total).
+// TGN-2°PISO (semisótano) alimenta a 4 tableros sin medidor del piso 2 y TGA-N (semisótano) al TD-D, sin
+// medidor; TG-RT (piso 1) no alimenta a nadie; el de TFC-BAF no figura en los planos.
 const TGN = panel(2, 'TGN-2°PISO', 312)
 const TGRT = panel(3, 'Tablero General TG-RT', 120)
 const TGA = panel(4, 'Tablero TGA (N)', 90, [point(4, 41, 'Data center UPS / Transformadores', 30, 90), point(4, 42, 'Hemodialisis', 20, 90)])
@@ -106,25 +106,31 @@ async function renderView(initial: NetworkSelection = { kind: 'none' }) {
   return { ...view, index, onSelect }
 }
 
-const twin = () => screen.getByRole('group', { name: /por pisos: 8 tableros activos/ })
+const twin = () => screen.getByRole('group', { name: /por pisos: 3 tableros con medidor/ })
 const storey = (name: RegExp) => within(twin()).getByRole('button', { name })
-const detail = (floor: string) => screen.getByRole('region', { name: `Tableros activos de ${floor}` })
+const detail = (floor: string) => screen.getByRole('region', { name: `Tableros con medidor de ${floor}` })
 /** La red del piso: el piso arriba y sus tableros uno al lado del otro, con sus puntos debajo. */
 const floorNetwork = (floor: string) => screen.getByRole('group', { name: `${floor}: sus tableros y puntos de monitoreo` })
 
 describe('NetworkBuildingView', () => {
-  it('muestra el edificio por pisos con sus tableros activos, sin planos', async () => {
+  it('muestra el edificio por pisos con sus tableros con medidor, sin planos', async () => {
     const { container } = await renderView()
 
-    expect(screen.getByText('4 tableros con medidor y 5 sin medidor que dependen de ellos, en 3 pisos. 1 no se pudo ubicar en el edificio.')).toBeInTheDocument()
-    // Cada piso dice cuánto consume y cuántos tableros activos tiene
-    expect(storey(/^Semisótano: 402 kWh · 71\.5%, 3 tableros activos$/)).toBeInTheDocument()
-    expect(storey(/^Piso 1: 120 kWh · 21\.4%, 1 tablero activo$/)).toBeInTheDocument()
-    // Los del piso 2 no tienen medidor: su energía la mide TGN-2°PISO
-    expect(storey(/^Piso 2: 4 sin medidor, 4 tableros activos$/)).toBeInTheDocument()
-    expect(storey(/^Piso 5: sin tableros activos$/)).toBeInTheDocument()
-    // Solo pisos de verdad: lo que no se pudo ubicar va en una lista aparte, no en el edificio
+    expect(screen.getByText('4 tableros con medidor, en 2 pisos y 1 sin piso en los planos.')).toBeInTheDocument()
+    // El resumen de la sede se abre desde la tarjeta del piso: no hay un botón aparte
+    expect(screen.queryByRole('button', { name: 'Resumen de la sede' })).not.toBeInTheDocument()
+    // Cada piso dice cuánto consume y cuántos tableros con medidor tiene
+    expect(storey(/^Semisótano: 402 kWh · 71\.5%, 2 tableros con medidor$/)).toBeInTheDocument()
+    expect(storey(/^Piso 1: 120 kWh · 21\.4%, 1 tablero con medidor$/)).toBeInTheDocument()
+    // Los del piso 2 no tienen medidor: no se dibujan
+    expect(storey(/^Piso 2: sin medidores$/)).toBeInTheDocument()
+    expect(storey(/^Piso 5: sin medidores$/)).toBeInTheDocument()
+    // Solo pisos de verdad
     expect(within(twin()).getAllByRole('button')).toHaveLength(9)
+    // Sin listas de tableros sin medidor ni de conexiones según el unifilar
+    expect(screen.queryByText(/No están en el edificio/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Con otros pisos/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Sin medidor: depende de uno medido/)).not.toBeInTheDocument()
 
     expect(container.querySelector('svg[aria-label^="Plano de"]')).toBeNull()
     expect(screen.queryByText(/plano de distribución/)).not.toBeInTheDocument()
@@ -143,10 +149,10 @@ describe('NetworkBuildingView', () => {
     const tga = within(network).getByRole('button', { name: /^Tablero Tablero TGA \(N\): 90 kWh, 16\.0% de la sede/ })
     const tgn = within(network).getByRole('button', { name: /^Tablero TGN-2°PISO: 312 kWh, 55\.5% de la sede/ })
     expect(tga.compareDocumentPosition(tgn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    // Debajo de TGA-N, sus puntos y el TD-D, que cuelga de él sin medidor propio
+    // Debajo de TGA-N, sus puntos; el TD-D, que cuelga de él sin medidor propio, no se nombra
     expect(within(network).getByRole('button', { name: /^Punto Data center UPS \/ Transformadores: 30 kWh, 33\.3% del tablero/ })).toBeInTheDocument()
     expect(within(network).getByRole('button', { name: /^Punto Hemodialisis: 20 kWh/ })).toBeInTheDocument()
-    expect(within(network).getByText('TD-D · tablero sin medidor')).toBeInTheDocument()
+    expect(within(network).queryByText(/TD-D/)).not.toBeInTheDocument()
     expect(within(network).getByText('Sin puntos de medición')).toBeInTheDocument()
 
     // TG-E1 alimenta a TGN-2°PISO, pero no tiene medidor: no aparece
@@ -172,28 +178,16 @@ describe('NetworkBuildingView', () => {
     expect(detail('Semisótano')).toBeInTheDocument()
   })
 
-  it('un piso sin tableros con medidor lista los suyos y desde dónde se miden', async () => {
-    const user = userEvent.setup()
-    const { onSelect } = await renderView()
-
-    await user.click(storey(/^Piso 2:/))
-    const piso2 = detail('Piso 2')
-    expect(within(piso2).queryByRole('group')).not.toBeInTheDocument()
-    expect(within(piso2).getAllByText('lo mide TGN-2°PISO · Semisótano')).toHaveLength(4)
-    await user.click(within(piso2).getByRole('button', { name: 'TE-P2.1, sin medidor, lo mide TGN-2°PISO' }))
-    expect(onSelect).toHaveBeenLastCalledWith({ kind: 'panel', panelId: TGN.id })
-    // Se queda en el piso 2
-    expect(detail('Piso 2')).toBeInTheDocument()
-  })
-
-  it('las conexiones con otros pisos llevan a ese piso', async () => {
+  it('un piso sin tableros con medidor lo dice, sin listar los que no tienen', async () => {
     const user = userEvent.setup()
     await renderView()
 
-    await user.click(within(detail('Semisótano')).getByRole('button', { name: /TGN-2°PISO alimenta a 4 tableros · Piso 2/ }))
+    await user.click(storey(/^Piso 2:/))
     const piso2 = detail('Piso 2')
-    expect(within(piso2).getByRole('button', { name: /^TE-P2\.1, sin medidor, lo mide TGN-2°PISO/ })).toBeInTheDocument()
-    expect(within(piso2).getByRole('button', { name: /4 tableros reciben energía de TGN-2°PISO · Semisótano/ })).toBeInTheDocument()
+    expect(within(piso2).getByText('Este piso no tiene tableros con medidor.')).toBeInTheDocument()
+    expect(within(piso2).queryByRole('group')).not.toBeInTheDocument()
+    expect(within(piso2).queryByText(/TE-P2\.1/)).not.toBeInTheDocument()
+    expect(within(piso2).queryByText(/lo mide/)).not.toBeInTheDocument()
     expect(storey(/^Piso 2:/)).toHaveAttribute('aria-pressed', 'true')
   })
 
@@ -222,47 +216,62 @@ describe('NetworkBuildingView', () => {
 
     expect(storey(/^Piso 1:/)).toHaveAttribute('aria-pressed', 'true')
     expect(within(detail('Piso 1')).getByRole('button', { name: /^Tablero Tablero General TG-RT:/ })).toHaveAttribute('aria-pressed', 'true')
-    // Está en el edificio: no hay explicación de por qué no
-    expect(screen.queryByText('No está en el edificio')).not.toBeInTheDocument()
+    // Tiene piso: no se abren los tableros sin piso
+    expect(screen.queryByRole('region', { name: 'Tableros con medidor sin piso en los planos' })).not.toBeInTheDocument()
 
-    // El resumen de la sede (en la red era la tarjeta de arriba) no se lleva el piso abierto
-    await user.click(screen.getByRole('button', { name: 'Resumen de la sede' }))
+    // El resumen de la sede (con un clic en la tarjeta del piso) no se lleva el piso abierto
+    await user.click(within(floorNetwork('Piso 1')).getByRole('button', { name: /^Piso Piso 1:/ }))
     expect(onSelect).toHaveBeenLastCalledWith({ kind: 'sede' })
-    expect(screen.getByRole('button', { name: 'Resumen de la sede' })).toHaveAttribute('aria-pressed', 'true')
     expect(detail('Piso 1')).toBeInTheDocument()
   })
 
-  it('dice qué tablero no está en el edificio y por qué; al elegirlo muestra sus puntos y el motivo', async () => {
+  it('los tableros con medidor sin piso van arriba del edificio, con lo que suman en el total, y se abren como un piso', async () => {
     const user = userEvent.setup()
     const { onSelect } = await renderView()
 
-    const list = screen.getByRole('region', { name: 'No están en el edificio' })
-    expect(within(list).getByText('No están en el edificio (1)')).toBeInTheDocument()
-    expect(within(list).getByText('No figura en los planos del edificio: buscamos «TFC-BAF» y no está.')).toBeInTheDocument()
+    // A la vista, arriba del edificio (no debajo)
+    const strip = screen.getByRole('button', {
+      name: 'Sin piso en los planos: 1 tablero con medidor, 40 kWh, 7.1% del total de la sede',
+    })
+    expect(strip).toHaveTextContent('Tablero Fuerza y Control Bomba agua Fria (TFC-BAF)')
+    expect(strip).toHaveTextContent('7.1% de la sede')
+    expect(strip.compareDocumentPosition(twin()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(strip).toHaveAttribute('aria-pressed', 'false')
 
-    const baf = within(list).getByRole('button', { name: /^Tablero Fuerza y Control Bomba agua Fria \(TFC-BAF\)/ })
-    expect(baf).toHaveTextContent('40 kWh · 7.1%')
-    await user.click(baf)
-    expect(onSelect).toHaveBeenLastCalledWith({ kind: 'panel', panelId: BAF.id })
-    expect(baf).toHaveAttribute('aria-pressed', 'true')
-
-    // No se abre ningún piso: en su lugar, por qué no está y sus puntos
-    const card = screen.getByRole('region', { name: 'Tablero Fuerza y Control Bomba agua Fria (TFC-BAF) no está en el edificio' })
-    expect(card).toHaveTextContent('40 kWh · 7.1%')
-    expect(card).toHaveTextContent('buscamos «TFC-BAF» y no está')
-    expect(card).toHaveTextContent('su nombre en la plataforma tiene que llevar el código que tiene en los planos')
-    expect(within(card).getByRole('button', { name: /^Punto Bomba agua fría 1:/ })).toBeInTheDocument()
+    // Un clic lo abre a la derecha como un piso: lo que suman arriba y sus tableros con sus puntos
+    await user.click(strip)
+    expect(strip).toHaveAttribute('aria-pressed', 'true')
+    const unplaced = screen.getByRole('region', { name: 'Tableros con medidor sin piso en los planos' })
+    const network = within(unplaced).getByRole('group', { name: 'Tableros con medidor: sus tableros y puntos de monitoreo' })
+    expect(
+      within(network).getByRole('button', { name: /^Sin piso en los planos Tableros con medidor: 40 kWh, 7\.1% de la sede/ })
+    ).toBeInTheDocument()
+    expect(within(network).getByRole('button', { name: /^Tablero Tablero Fuerza y Control Bomba agua Fria \(TFC-BAF\):/ })).toBeInTheDocument()
+    expect(within(network).getByRole('button', { name: /^Punto Bomba agua fría 1:/ })).toBeInTheDocument()
+    // Debajo, por qué no tiene piso y qué falta
+    expect(unplaced).toHaveTextContent('Tienen medidor y su consumo suma en el total de la sede')
+    expect(unplaced).toHaveTextContent('buscamos «TFC-BAF» y no está')
+    // En el edificio no queda ningún piso abierto
     expect(within(twin()).queryByRole('button', { pressed: true })).not.toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: /^Tableros activos de/ })).not.toBeInTheDocument()
+
+    await user.click(within(network).getByRole('button', { name: /^Punto Bomba agua fría 1:/ }))
+    expect(onSelect).toHaveBeenLastCalledWith({ kind: 'point', panelId: BAF.id, pointKey: pointKey(BAF.id, 51) })
+    expect(screen.getByRole('region', { name: 'Tableros con medidor sin piso en los planos' })).toBeInTheDocument()
 
     // Tocar un piso igual lo abre
     await user.click(storey(/^Piso 1:/))
     expect(detail('Piso 1')).toBeInTheDocument()
   })
+
+  it('con uno de ellos elegido (desde el detalle o la URL) se abre directo', async () => {
+    await renderView({ kind: 'panel', panelId: BAF.id })
+    expect(screen.getByRole('region', { name: 'Tableros con medidor sin piso en los planos' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Sin piso en los planos:/ })).toHaveAttribute('aria-pressed', 'true')
+  })
 })
 
 describe('NetworkBuildingView en Oechsle Salaverry', () => {
-  it('abre el sótano 1 con sus cuatro tableros generales, uno al lado del otro, y dice quién alimenta a quién', async () => {
+  it('abre el sótano 1 con sus cuatro tableros generales, uno al lado del otro, y dice cuál alimenta a cuál', async () => {
     const panels = [
       panel(4, 'TG-TR1', 300),
       panel(39, 'TG-TR2 (TF-AA) - HVAC', 200),
@@ -289,23 +298,43 @@ describe('NetworkBuildingView en Oechsle Salaverry', () => {
 
     const network = within(detail('Sótano 1')).getByRole('group', { name: 'Sótano 1: sus tableros y puntos de monitoreo' })
     expect(within(network).getAllByRole('button', { name: /^Tablero / })).toHaveLength(4)
+    // Entre tableros con medidor del mismo piso
     expect(within(network).getByText('Alimenta a TTA-TR1')).toBeInTheDocument()
     expect(within(network).getByText('Alimenta a Tableros TGE-TR1')).toBeInTheDocument()
-    expect(within(network).getByText('TACI · tablero sin medidor')).toBeInTheDocument()
+    // Los sin medidor (TACI, TF-BA, TF-BS…) no se nombran
+    expect(within(network).queryByText(/TACI/)).not.toBeInTheDocument()
+    expect(screen.getByText('4 tableros con medidor, en 1 piso.')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Con medidor, sin piso en los planos' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Con otros pisos/)).not.toBeInTheDocument()
     // El gemelo tiene los dos sótanos, abajo del terreno
-    expect(screen.getByRole('button', { name: /^Sótano 2: / })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Sótano 2: sin medidores$/ })).toBeInTheDocument()
   })
 })
 
 describe('BuildingLocationInsight', () => {
-  it('dice el piso y a quién alimenta, sin nombrar al que lo alimenta si no está activo', async () => {
+  it('dice el piso; sin tableros con medidor que lo alimenten o que alimente, no nombra ninguno', async () => {
     const { index } = await renderView()
     const { container } = render(<BuildingLocationInsight index={index} panel={TGN} />)
     const section = within(container)
 
     expect(section.getByText('Semisótano')).toBeInTheDocument()
-    // TG-E1 lo alimenta según los unifilares, pero no tiene medidor ni cuelga de uno medido
+    // TG-E1 lo alimenta según los unifilares, pero no tiene medidor; los que alimenta tampoco
     expect(section.queryByText('Lo alimenta')).not.toBeInTheDocument()
-    expect(section.getByText('TE-P2.1, TE-P2.2, TN-P2.1 y 1 más')).toBeInTheDocument()
+    expect(section.queryByText('Alimenta a')).not.toBeInTheDocument()
+  })
+
+  it('nombra solo tableros con medidor: TTA-TR1 recibe de TG-TR1 y alimenta a TGE-TR1', async () => {
+    const panels = [panel(4, 'TG-TR1', 300), panel(39, 'TG-TR2 (TF-AA) - HVAC', 200), panel(34, 'TTA-TR1', 50), panel(35, 'Tableros TGE-TR1', 12)]
+    const model: NetworkMapModel = { ...EMPTY_NETWORK_MODEL, panels, totalKwh: TOTAL_KWH, isComplete: true }
+    const index = indexBuilding(await loadBuildingLayout('oechsle-salaverry'), model)
+
+    const tta = within(render(<BuildingLocationInsight index={index} panel={panels[2]} />).container)
+    expect(tta.getByText('Sótano 1')).toBeInTheDocument()
+    expect(tta.getByText('TG-TR1 · Sótano 1')).toBeInTheDocument()
+    expect(tta.getByText('TGE-TR1')).toBeInTheDocument()
+
+    // TG-TR1 alimenta a 12 tableros según los unifilares; con medidor, solo a TTA-TR1
+    const tgtr1 = within(render(<BuildingLocationInsight index={index} panel={panels[0]} />).container)
+    expect(tgtr1.getByText('TTA-TR1')).toBeInTheDocument()
   })
 })

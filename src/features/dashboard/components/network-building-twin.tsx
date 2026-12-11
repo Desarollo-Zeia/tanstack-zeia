@@ -12,7 +12,6 @@ import { formatKwh } from '../lib/network-map'
 import './network-building-twin.css'
 
 const FLOW = TONE_COLORS.flow
-const IDLE = TONE_COLORS.idle
 
 type Tone = 'hi' | 'mid' | 'lo' | 'faint'
 type LineTone = Tone | 'lit' | 'flow'
@@ -60,20 +59,20 @@ interface BuildingTwinProps {
   selectedKey: string | null
   title: string
   periodLabel?: string
-  /** Debajo del edificio, antes del pie: lo que no se pudo ubicar. */
-  notice?: ReactNode
+  /** Arriba del edificio, a la vista: los tableros con medidor que no tienen piso en los planos. */
+  banner?: ReactNode
   onHover: (id: string | null) => void
   onPick: (id: string) => void
 }
 
 /**
  * Gemelo del edificio: los pisos apilados en isométrico (de la azotea al
- * sótano), cada losa más celeste cuanto más consume, con sus tableros activos
- * contra la pared del fondo (luz encendida = con medidor). La energía entra por
- * la acometida y sube por el montante. Al pasar por un piso se abre (los de
- * arriba suben) y se marca el tramo del montante por el que le llega la
+ * sótano), cada losa más celeste cuanto más consume, con sus tableros con
+ * medidor contra la pared del fondo (los sin medidor no se dibujan). La energía
+ * entra por la acometida y sube por el montante. Al pasar por un piso se abre
+ * (los de arriba suben) y se marca el tramo del montante por el que le llega la
  * energía: desde la acometida y desde o hacia los pisos con los que se conecta
- * según los unifilares. Un clic lo abre en el detalle. Con la paleta de toda la
+ * por tableros con medidor, según los unifilares. Un clic lo abre en el detalle. Con la paleta de toda la
  * web: una tarjeta blanca como las demás. Inspirado en el gemelo eléctrico de
  * zeia-copilot-hackcis-2026 (MIT).
  */
@@ -87,7 +86,7 @@ export function BuildingTwin({
   selectedKey,
   title,
   periodLabel,
-  notice,
+  banner,
   onHover,
   onPick,
 }: BuildingTwinProps) {
@@ -163,7 +162,7 @@ export function BuildingTwin({
         tabIndex={0}
         aria-pressed={isPinned}
         aria-label={`${floor.level.label}: ${floorValue(floor, totalKwh, true)}${
-          floor.keys.length > 0 ? `, ${floor.keys.length} ${floor.keys.length === 1 ? 'tablero activo' : 'tableros activos'}` : ''
+          floor.keys.length > 0 ? `, ${floor.keys.length} ${floor.keys.length === 1 ? 'tablero con medidor' : 'tableros con medidor'}` : ''
         }`}
         onPointerEnter={() => onHover(id)}
         onPointerLeave={() => onHover(null)}
@@ -233,7 +232,7 @@ export function BuildingTwin({
     <section ref={inViewRef} aria-label={`Edificio: ${title}`} className="twin min-w-0 overflow-hidden rounded-xl border border-border/70 bg-white">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-3 py-2">
         <p className="text-[12px] font-semibold text-foreground">
-          Edificio <span className="font-normal text-text-muted">· sus pisos y tableros activos</span>
+          Edificio <span className="font-normal text-text-muted">· sus pisos y tableros con medidor</span>
         </p>
         <span
           className="rounded-full bg-black/[0.05] px-2.5 py-1 font-mono text-[11px] font-medium tabular-nums text-text-secondary"
@@ -243,12 +242,14 @@ export function BuildingTwin({
         </span>
       </div>
 
+      {banner}
+
       <div className="px-2 pb-1 pt-3">
         <svg
           className="twin-svg"
           viewBox={`0 0 ${model.width} ${model.height}`}
           role="group"
-          aria-label={`${title} por pisos: ${activeCount} ${activeCount === 1 ? 'tablero activo' : 'tableros activos'}. Cada losa es más celeste cuanto más consume.`}
+          aria-label={`${title} por pisos: ${activeCount} ${activeCount === 1 ? 'tablero con medidor' : 'tableros con medidor'}. Cada losa es más celeste cuanto más consume.`}
         >
           <Solid paths={ground.pad} tone="lo" crease="faint" halo />
           <Line d={ground.spine} tone="faint" dashed />
@@ -279,8 +280,6 @@ export function BuildingTwin({
         </svg>
       </div>
 
-      {notice}
-
       {/* Pie: período, leyenda e indicación, pequeños y en gris como el del mapa */}
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5 border-t border-border/60 px-3 py-2 text-[11px] text-text-muted">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -296,10 +295,6 @@ export function BuildingTwin({
           <span className="inline-flex items-center gap-1.5">
             <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: FLOW }} />
             Con medidor
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: IDLE }} />
-            Sin medidor: depende de uno medido
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span aria-hidden="true" className="h-[3px] w-5" style={{ background: `repeating-linear-gradient(90deg, ${FLOW} 0 4px, transparent 4px 8px)` }} />
