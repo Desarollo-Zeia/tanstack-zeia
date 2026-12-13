@@ -1,8 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { buildResponse, buildYear } from '../fixtures'
 import { buildSedeSeries } from './yearly-data'
-import { cycleRows, describeSedeGap, monthsInOtherCurrency, otherCurrencyAmounts, rankSedes, yearSpan } from './sede-breakdown'
-import { amountIn } from './yearly-data'
+import { cycleRows, describeSedeGap, monthsInOtherCurrency, otherCurrencyAmounts, rankSedes, topSedes } from './sede-breakdown'
 
 describe('cycleRows', () => {
   it('compara enero con el último ciclo del año anterior y ordena del más reciente al más antiguo', () => {
@@ -59,10 +58,21 @@ describe('rankSedes', () => {
     expect(rows.map((r) => [r.name, r.total])).toEqual([['A', 70]])
     expect(describeSedeGap(rows, 'consumo')).toBeNull()
   })
+
+  it('el TOP de inmuebles ordena por una cifra y trae las dos (consumo y monto)', () => {
+    const rows = topSedes({ series: sources[0].series, sedeIds: [1, 2], names, year: 2026, month: null, metric: 'monto', currency: 'PEN' })
+    expect(rows).toEqual([
+      { id: 1, name: 'A', total: 160, consumption: 130, amount: 160, share: 160 / 210, change: 50 },
+      { id: 2, name: 'B', total: 50, consumption: 10, amount: 50, share: 50 / 210, change: null },
+    ])
+    // Por consumo, con el mes elegido
+    const february = topSedes({ series: sources[0].series, sedeIds: [1, 2], names, year: 2026, month: 2, metric: 'consumo', currency: 'PEN' })
+    expect(february.map((r) => [r.name, r.total, r.amount])).toEqual([['A', 70, 10]])
+  })
 })
 
-describe('yearSpan y monthsInOtherCurrency', () => {
-  it('toma el inicio del primer ciclo y el fin del último, y avisa del ciclo abierto', () => {
+describe('monthsInOtherCurrency y otherCurrencyAmounts', () => {
+  it('los meses con ciclo cuyo monto no está en la moneda principal', () => {
     const year = buildYear({
       year: 2026,
       months: {
@@ -70,25 +80,18 @@ describe('yearSpan y monthsInOtherCurrency', () => {
         5: { consumption: 1, amounts: { USD: 3 }, reasons: ['current_cycle'], start: '2026-04-16', end: '2026-05-15' },
       },
     })
-    expect(yearSpan([year, null])).toEqual({ start: '2025-12-16', end: '2026-05-15', months: [1, 5], openMonth: 5 })
     expect(monthsInOtherCurrency(year, 'PEN')).toEqual([5])
   })
 
-  it('con un filtro, solo cuentan los meses del total (p. ej. los que tienen monto en $)', () => {
+  it('suma los montos de otra moneda con sus meses', () => {
     const year = buildYear({
       year: 2026,
       months: {
         3: { consumption: 1, amount: 180, currency: 'PEN' },
         4: { consumption: 1, amount: 210, currency: 'PEN' },
-        11: { consumption: 1, amount: 26528, currency: 'USD', start: '2026-11-01', end: '2026-11-30' },
-        12: { consumption: 1, amount: 12023, currency: 'USD', start: '2026-12-01', end: '2026-12-10', reasons: ['current_cycle'] },
+        11: { consumption: 1, amount: 26528, currency: 'USD' },
+        12: { consumption: 1, amount: 12023, currency: 'USD', reasons: ['current_cycle'] },
       },
-    })
-    expect(yearSpan([year], (m) => amountIn(m, 'USD') != null)).toEqual({
-      start: '2026-11-01',
-      end: '2026-12-10',
-      months: [11, 12],
-      openMonth: 12,
     })
     expect(otherCurrencyAmounts(year, 'USD')).toEqual([{ currency: 'PEN', amount: 390, months: [3, 4] }])
   })

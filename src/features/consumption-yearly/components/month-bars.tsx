@@ -3,14 +3,6 @@ import { emptyMonthRuns, percentChange } from '../lib/yearly-data'
 import { describeGap, monthName } from '../lib/yearly-format'
 import { DeltaText } from './year-ui'
 
-/** Parte de una barra (p. ej. la luz y el agua de un mes, en la misma moneda). */
-export interface MonthBarSegment {
-  value: number
-  color: string
-  /** Para el título al pasar el mouse ("Luz: S/4,987"). */
-  label: string
-}
-
 export interface MonthBarDatum {
   value: number | null
   /** Mismo mes del año anterior (se dibuja como una marca punteada). */
@@ -23,14 +15,16 @@ export interface MonthBarDatum {
   hasCycle?: boolean
   /** Por qué no hay barra en un mes con ciclo ("en S/"). */
   missingLabel?: string
-  /** La barra partida en sus partes, de abajo hacia arriba. Sin partes, va entera en `color`. */
-  segments?: MonthBarSegment[]
+  /** La otra cifra del mes, para el título al pasar el mouse: en S/, el consumo ("1,400 kWh"); en consumo, el monto. */
+  detail?: string | null
 }
 
 interface MonthBarsProps {
   /** Los 12 meses, de enero a diciembre. */
   data: MonthBarDatum[]
   year: number
+  /** Nombre del grupo para los lectores de pantalla (por defecto «Meses de 2026»). */
+  label?: string
   color: string
   /** Texto corto encima de cada barra ("8,311", "S/58.2k"). */
   formatLabel: (value: number) => string
@@ -73,6 +67,7 @@ const COLUMN_TOP = 4
 export function MonthBars({
   data,
   year,
+  label,
   color,
   formatLabel,
   formatFull,
@@ -94,7 +89,7 @@ export function MonthBars({
 
   return (
     <div className="relative">
-      <div role="group" aria-label={`Meses de ${year}`} className="flex gap-1 sm:gap-1.5">
+      <div role="group" aria-label={label ?? `Meses de ${year}`} className="flex gap-1 sm:gap-1.5">
         {data.map((d, index) => {
           const month = index + 1
           const selected = month === selectedMonth
@@ -102,9 +97,9 @@ export function MonthBars({
           const name = monthName(month, 'title')
           const quiet = average != null && hasValue && d.value! < average
           const share = total && hasValue && total > 0 ? Math.round((d.value! / total) * 100) : null
-          const parts = d.segments && d.segments.length > 1 ? ` (${d.segments.map((s) => s.label).join(' + ')})` : ''
+          const detail = d.detail ? ` (${d.detail})` : ''
           const description = [
-            `${name} ${year}: ${hasValue ? `${formatFull(d.value!)}${parts}` : d.hasCycle ? (d.missingLabel ?? 'ciclo sin dato') : 'sin ciclo de facturación'}`,
+            `${name} ${year}: ${hasValue ? `${formatFull(d.value!)}${detail}` : d.hasCycle ? (d.missingLabel ?? 'ciclo sin dato') : 'sin ciclo de facturación'}`,
             d.previous != null ? `${name} ${year - 1}: ${formatFull(d.previous)}` : null,
             d.inProgress ? 'ciclo en curso' : d.unsettled ? 'puede cambiar' : null,
           ]
@@ -129,23 +124,11 @@ export function MonthBars({
                 {hasValue ? (
                   <span
                     className={cn(
-                      'absolute bottom-0 left-1/2 flex w-[62%] max-w-[60px] -translate-x-1/2 flex-col-reverse overflow-hidden rounded-t-md transition-[height,opacity] duration-500',
+                      'absolute bottom-0 left-1/2 block w-[62%] max-w-[60px] -translate-x-1/2 overflow-hidden rounded-t-md transition-[height,opacity] duration-500',
                       quiet && !selected && 'opacity-45 group-hover:opacity-80'
                     )}
-                    style={{ height: `${Math.max(heightOf(d.value!), 1.5)}%` }}
+                    style={{ height: `${Math.max(heightOf(d.value!), 1.5)}%`, backgroundColor: color }}
                   >
-                    {(d.segments && d.segments.length > 0 ? d.segments : [{ value: d.value!, color, label: '' }]).map(
-                      (segment, i) => (
-                        <span
-                          key={segment.label || i}
-                          className="block w-full shrink-0"
-                          style={{
-                            height: d.value! > 0 ? `${(segment.value / d.value!) * 100}%` : '100%',
-                            backgroundColor: segment.color,
-                          }}
-                        />
-                      )
-                    )}
                     {d.unsettled && (
                       <span aria-hidden="true" className="absolute inset-0" style={{ backgroundImage: UNSETTLED_STRIPES }} />
                     )}

@@ -107,6 +107,19 @@ export function formatAmount(value: number | null | undefined, currency: string 
   return `${currencySymbol(currency)}${amountNumber(value)}`
 }
 
+/** Montos de un ciclo en todas sus monedas, sin convertir: "S/1,200 + $300"; "—" si no hay. */
+export function formatAmounts(amounts: Record<string, number>): string {
+  const entries = Object.entries(amounts)
+  return entries.length > 0 ? entries.map(([currency, amount]) => formatAmount(amount, currency)).join(' + ') : '—'
+}
+
+/** Tarifa unitaria de un ciclo: "S/0.6512 por kWh". */
+export function formatRate(rate: { value: number; currency: string | null; unit: string } | null | undefined): string | null {
+  if (!rate) return null
+  const symbol = rate.currency ? currencySymbol(rate.currency) : ''
+  return `${symbol}${formatNumber(rate.value, 4)} por ${rate.unit}`
+}
+
 function amountNumber(value: number): string {
   const digits = Math.abs(value) >= 100 ? 0 : 2
   return value.toLocaleString('es-PE', { minimumFractionDigits: digits, maximumFractionDigits: digits })

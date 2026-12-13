@@ -141,6 +141,17 @@ function mockApi({
   })
 }
 
+/** La tarjeta (sección) de un título. */
+function cardOf(heading: string | RegExp) {
+  return screen.getByRole('heading', { name: heading }).closest('section')!
+}
+
+/** Abre un filtro de la barra de arriba y elige una opción. */
+async function pickFilter(user: ReturnType<typeof userEvent.setup>, filter: string, option: string | RegExp) {
+  await user.click(within(screen.getByRole('group', { name: filter })).getByRole('combobox'))
+  await user.click(screen.getByRole('option', { name: option }))
+}
+
 describe('GeneralDashboardContent', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
@@ -148,381 +159,465 @@ describe('GeneralDashboardContent', () => {
     setSession()
   })
 
-  it('suma el gasto de luz y agua y en S/ los pone en la misma barra de cada mes', async () => {
-    mockApi()
-    renderPage(<GeneralDashboardContent search={{}} onSearchChange={vi.fn()} />)
+  describe('cabecera y cifras del año', () => {
+    it('la cabecera dice de qué inmuebles y de qué año es, sin la lista de sedes ni los meses facturados', async () => {
+      mockApi()
+      renderPage(<GeneralDashboardContent search={{}} onSearchChange={vi.fn()} />)
 
-    // Luz S/1,750 + agua S/2,080
-    expect(await screen.findByRole('group', { name: 'Gasto total' })).toHaveTextContent('S/3,830')
-    expect(screen.getByRole('heading', { level: 1, name: 'Dashboard General' })).toBeInTheDocument()
-    // Sin subtítulo bajo el título: el espacio queda para la gráfica y las sedes
-    expect(screen.queryByText(/mes a mes/)).not.toBeInTheDocument()
-
-    // Una sola fila de barras: la luz y el agua de cada mes en la misma moneda y escala
-    const months = screen.getAllByRole('group', { name: 'Meses de 2026' })
-    expect(months).toHaveLength(1)
-    expect(within(months[0]).getByRole('button', { name: /^Febrero 2026/ })).toHaveAccessibleName(
-      'Febrero 2026: S/2,090 (Luz S/1,050 + Agua S/1,040)'
-    )
-  })
-
-  it('en consumo, cada servicio va en su fila y en su unidad', async () => {
-    mockApi()
-    renderPage(<GeneralDashboardContent search={{ ver: 'consumo' }} onSearchChange={vi.fn()} />)
-
-    const months = await screen.findAllByRole('group', { name: 'Meses de 2026' })
-    expect(months).toHaveLength(2)
-    expect(within(months[0]).getByRole('button', { name: /^Febrero 2026/ })).toHaveAccessibleName('Febrero 2026: Luz: 1,400 kWh')
-    expect(within(months[1]).getByRole('button', { name: /^Febrero 2026/ })).toHaveAccessibleName('Febrero 2026: Agua: 130 m³')
-  })
-
-  it('al lado de la gráfica, los meses que más gastaron; un clic elige el mes', async () => {
-    const user = userEvent.setup()
-    const onSearchChange = vi.fn()
-    mockApi()
-    renderPage(<GeneralDashboardContent search={{}} onSearchChange={onSearchChange} />)
-
-    // Febrero S/2,090 de S/3,830
-    const focus = await screen.findByRole('complementary', { name: 'Dónde se concentra el gasto' })
-    expect(focus).toHaveTextContent('Febrero es el 55% del año')
-    const [first, second] = within(focus).getAllByRole('button')
-    expect(first).toHaveTextContent('Febrero')
-    expect(first).toHaveTextContent('S/2,090')
-    expect(second).toHaveTextContent('Enero')
-    await user.click(first)
-    expect(onSearchChange).toHaveBeenLastCalledWith({ mes: '2' })
-  })
-
-  it('con 3 meses cerrados o más marca el promedio, y las barras bajo el promedio van más claras', async () => {
-    setSession({ is_user_water_monitoring: false })
-    const three = buildResponse({
-      headquarterIds: [200],
-      years: [{ year: 2026, months: { 1: { consumption: 1, amount: 100 }, 2: { consumption: 1, amount: 400 }, 3: { consumption: 1, amount: 100 } } }],
+      const hero = await screen.findByRole('region', { name: 'Gasto total · Todos los inmuebles · 2026' })
+      expect(screen.getByRole('heading', { level: 1, name: 'Dashboard General' })).toBeInTheDocument()
+      expect(hero).toHaveTextContent('Todos los inmuebles')
+      expect(hero).toHaveTextContent('Lo que gastaron todos los inmuebles en 2026, luz y agua')
+      // Luz S/1,750 + agua S/2,080, sin los meses al lado de la cifra
+      expect(within(hero).getByRole('group', { name: 'Gasto total' })).toHaveTextContent('S/3,830')
+      expect(hero).not.toHaveTextContent('ene–feb')
+      // Solo el año en grande: ni «2 sedes: …» ni «2 de 12 meses facturados»
+      expect(hero).not.toHaveTextContent('sedes:')
+      expect(hero).not.toHaveTextContent('meses facturados')
+      // La sede se elige en los filtros de arriba, no en el título
+      expect(within(hero).queryByRole('button')).not.toBeInTheDocument()
     })
-    mockApi()
-    vi.spyOn(yearlyApi, 'fetchConsumptionYearly').mockResolvedValue(three)
-    renderPage(<GeneralDashboardContent search={{ ubicacion: '4' }} onSearchChange={vi.fn()} />)
 
-    // (100 + 400 + 100) / 3
-    expect(await screen.findByText('Promedio S/200 al mes')).toBeInTheDocument()
-    expect(screen.getByRole('group', { name: 'Gasto total' })).toHaveTextContent('≈ S/200 al mes')
-    expect(screen.getByText('Barras más claras: bajo el promedio')).toBeInTheDocument()
-  })
+    it('las cifras van en tarjetas: consumo y monto de cada servicio, y el número de inmuebles', async () => {
+      mockApi()
+      renderPage(<GeneralDashboardContent search={{}} onSearchChange={vi.fn()} />)
 
-  it('sin mes en la URL no hay mes elegido; un clic elige el mes y otro clic lo suelta', async () => {
-    const user = userEvent.setup()
-    const onSearchChange = vi.fn()
-    mockApi()
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    const view = render(<GeneralDashboardContent search={{}} onSearchChange={onSearchChange} />, { wrapper })
-
-    const [luzMonths] = await screen.findAllByRole('group', { name: 'Meses de 2026' })
-    const february = within(luzMonths).getByRole('button', { name: /^Febrero 2026/ })
-    expect(february).toHaveAttribute('aria-pressed', 'false')
-
-    await user.click(february)
-    expect(onSearchChange).toHaveBeenLastCalledWith({ mes: '2' })
-
-    view.rerender(<GeneralDashboardContent search={{ mes: '2' }} onSearchChange={onSearchChange} />)
-    const [luzAgain] = screen.getAllByRole('group', { name: 'Meses de 2026' })
-    const selected = within(luzAgain).getByRole('button', { name: /^Febrero 2026/ })
-    expect(selected).toHaveAttribute('aria-pressed', 'true')
-    await user.click(selected)
-    expect(onSearchChange).toHaveBeenLastCalledWith({ mes: undefined })
-  })
-
-  it('la cabecera dice cuánto pesa cada servicio en el gasto', async () => {
-    mockApi()
-    renderPage(<GeneralDashboardContent search={{}} onSearchChange={vi.fn()} />)
-
-    // Luz S/1,750 y agua S/2,080 de S/3,830
-    const luz = await screen.findByRole('group', { name: 'Luz' })
-    expect(luz).toHaveTextContent('2,800 kWh')
-    expect(luz).toHaveTextContent('S/1,750 · 46% del gasto')
-    expect(screen.getByRole('group', { name: 'Agua' })).toHaveTextContent('S/2,080 · 54% del gasto')
-    // Con 2 meses no hay promedio por mes: sería casi el mismo mes
-    expect(screen.getByRole('group', { name: 'Gasto total' })).not.toHaveTextContent('al mes')
-  })
-
-  it('en consumo muestra cada servicio en su unidad', async () => {
-    const user = userEvent.setup()
-    const onSearchChange = vi.fn()
-    mockApi()
-    const view = renderPage(<GeneralDashboardContent search={{}} onSearchChange={onSearchChange} />)
-
-    await screen.findByRole('group', { name: 'Gasto total' })
-    await user.click(screen.getByRole('button', { name: 'Consumo' }))
-    expect(onSearchChange).toHaveBeenLastCalledWith({ ver: 'consumo' })
-
-    view.unmount()
-    renderPage(<GeneralDashboardContent search={{ ver: 'consumo' }} onSearchChange={onSearchChange} />)
-    expect(await screen.findByRole('group', { name: 'Luz' })).toHaveTextContent('2,800 kWh')
-    expect(screen.getByRole('group', { name: 'Agua' })).toHaveTextContent('260 m³')
-  })
-
-  it('la ubicación filtra las sedes de los dos servicios', async () => {
-    const spy = mockApi()
-    renderPage(<GeneralDashboardContent search={{ ubicacion: '4' }} onSearchChange={vi.fn()} />)
-
-    // Arequipa (id 200) es la única sede del departamento 4 → pedido de una sede en cada servicio
-    expect(await screen.findByRole('group', { name: 'Gasto total' })).toHaveTextContent('S/1,710')
-    expect(spy).toHaveBeenCalledWith('energy', { kind: 'headquarter', headquarterId: 200 })
-    expect(spy).toHaveBeenCalledWith('water', { kind: 'headquarter', headquarterId: 200 })
-    expect(spy).not.toHaveBeenCalledWith('energy', expect.objectContaining({ kind: 'enterprise' }))
-  })
-
-  it('con un solo servicio muestra solo ese', async () => {
-    setSession({ is_user_water_monitoring: false })
-    mockApi()
-    renderPage(<GeneralDashboardContent search={{}} onSearchChange={vi.fn()} />)
-
-    expect(await screen.findByRole('group', { name: 'Luz' })).toHaveTextContent('S/1,750')
-    expect(screen.getAllByRole('group', { name: 'Meses de 2026' })).toHaveLength(1)
-    expect(waterHeadquartersApi.fetchWaterHeadquarters).not.toHaveBeenCalled()
-    // Las tarjetas no hablan del agua
-    expect(screen.queryByRole('group', { name: 'Agua' })).not.toBeInTheDocument()
-  })
-
-  it('sin sidebar, los módulos están en el menú «Módulos» de la barra, como en el Mapa de Red', async () => {
-    const user = userEvent.setup()
-    mockApi()
-    renderPage(<GeneralDashboardContent search={{}} onSearchChange={vi.fn()} />)
-
-    await screen.findByRole('group', { name: 'Gasto total' })
-    await user.click(screen.getByRole('button', { name: /Módulos/ }))
-    expect(within(screen.getByRole('navigation')).getByRole('link', { name: /Mapa de Red/ })).toBeInTheDocument()
-  })
-
-  it('la luz lleva al Mapa de Red con las mismas sedes que se ven aquí', async () => {
-    mockApi()
-    const view = renderPage(<GeneralDashboardContent search={{}} onSearchChange={vi.fn()} />)
-
-    // Todas las sedes aquí → todas las sedes en el mapa
-    const luz = await screen.findByRole('group', { name: 'Luz' })
-    expect(within(luz).getByRole('link', { name: /Ver dónde se consume/ })).toHaveAttribute(
-      'href',
-      '/energia/dashboard/mapa?sede=todas&periodo=mes'
-    )
-    // El agua no tiene mapa
-    expect(within(screen.getByRole('group', { name: 'Agua' })).queryByRole('link')).not.toBeInTheDocument()
-
-    // Una sola sede a la vista (Arequipa es la única de su departamento): el mapa abre esa
-    view.unmount()
-    renderPage(<GeneralDashboardContent search={{ ubicacion: '4' }} onSearchChange={vi.fn()} />)
-    const luzArequipa = await screen.findByRole('group', { name: 'Luz' })
-    expect(within(luzArequipa).getByRole('link', { name: /Ver dónde se consume/ })).toHaveAttribute(
-      'href',
-      '/energia/dashboard/mapa?sede=200&periodo=mes'
-    )
-  })
-
-  it('con un mes elegido no hay enlace al Mapa de Red de ese mes', async () => {
-    mockApi()
-    renderPage(<GeneralDashboardContent search={{ mes: '2' }} onSearchChange={vi.fn()} />)
-
-    const luz = await screen.findByRole('group', { name: 'Luz' })
-    expect(within(luz).getByRole('link', { name: /Ver dónde se consume/ })).toHaveAttribute(
-      'href',
-      '/energia/dashboard/mapa?sede=todas&periodo=mes'
-    )
-    expect(screen.queryByRole('link', { name: /en el Mapa de Red/ })).not.toBeInTheDocument()
-  })
-
-  it('el año siempre se ve, con flechas apagadas si no hay otro año', async () => {
-    mockApi()
-    renderPage(<GeneralDashboardContent search={{}} onSearchChange={vi.fn()} />)
-
-    const yearControl = await screen.findByRole('group', { name: 'Año' })
-    expect(yearControl).toHaveTextContent('2026')
-    expect(within(yearControl).getByRole('button', { name: 'No hay ciclos antes de 2026' })).toBeDisabled()
-    expect(within(yearControl).getByRole('button', { name: 'No hay ciclos después de 2026' })).toBeDisabled()
-  })
-
-  it('con varios años, las flechas pasan al año anterior', async () => {
-    const user = userEvent.setup()
-    const onSearchChange = vi.fn()
-    const withPrevious = buildResponse({
-      headquarterIds: [199, 200],
-      years: [
-        { year: 2025, months: { 1: month([{ id: 199, consumption: 800, amount: 400 }]) } },
-        ...energyYearly.results.map((r) => ({
-          year: r.year,
-          months: { 1: month([{ id: 199, consumption: 1000, amount: 500 }]) },
-        })),
-      ],
+      expect(await screen.findByRole('group', { name: 'Consumo total de luz' })).toHaveTextContent('2,800 kWh')
+      expect(screen.getByRole('group', { name: 'Consumo total de agua' })).toHaveTextContent('260 m³')
+      expect(screen.getByRole('group', { name: 'Monto total de luz' })).toHaveTextContent('S/1,750')
+      expect(screen.getByRole('group', { name: 'Monto total de agua' })).toHaveTextContent('S/2,080')
+      expect(screen.getByRole('group', { name: 'Número de inmuebles' })).toHaveTextContent('2')
+      // Cuánto del gasto es de cada servicio, debajo del total
+      const shares = screen.getByRole('group', { name: 'Parte del gasto de cada servicio' })
+      expect(shares).toHaveTextContent('Luz 46% del gasto')
+      expect(shares).toHaveTextContent('Agua 54% del gasto')
+      // Con 2 meses no hay promedio por mes: sería casi el mismo mes
+      expect(screen.getByRole('group', { name: 'Gasto total' })).not.toHaveTextContent('al mes')
     })
-    mockApi({ energy: withPrevious })
-    renderPage(<GeneralDashboardContent search={{}} onSearchChange={onSearchChange} />)
 
-    const yearControl = await screen.findByRole('group', { name: 'Año' })
-    await user.click(within(yearControl).getByRole('button', { name: 'Ver 2025' }))
-    expect(onSearchChange).toHaveBeenLastCalledWith({ anio: '2025', mes: undefined })
-  })
-
-  it('la cabecera une la sede y el año con el gasto total', async () => {
-    mockApi()
-    renderPage(<GeneralDashboardContent search={{}} onSearchChange={vi.fn()} />)
-
-    const hero = await screen.findByRole('region', { name: 'Gasto total · Todas las sedes · 2026' })
-    expect(hero).toHaveTextContent('Todas las sedes')
-    expect(hero).toHaveTextContent('2 sedes: Sede Arequipa y Sede Central')
-    expect(hero).toHaveTextContent('2 de 12 meses facturados · 1 ene → 28 feb')
-    expect(hero).toHaveTextContent('Lo que gastaron todas las sedes en 2026, luz y agua')
-    expect(within(hero).getByRole('group', { name: 'Gasto total' })).toHaveTextContent('S/3,830')
-  })
-
-  it('la sede se elige en el título de la cabecera: una sede, una ubicación o todas', async () => {
-    const user = userEvent.setup()
-    const onSearchChange = vi.fn()
-    mockApi()
-    renderPage(<GeneralDashboardContent search={{ mes: '2' }} onSearchChange={onSearchChange} />)
-
-    const hero = await screen.findByRole('region', { name: /^Gasto total/ })
-    await user.click(within(hero).getByRole('button', { name: /Cambiar sede/ }))
-    const menu = screen.getByRole('menu', { name: 'Sedes' })
-    expect(within(menu).getByRole('menuitemradio', { name: /Todas las sedes/ })).toHaveAttribute('aria-checked', 'true')
-
-    await user.click(within(menu).getByRole('menuitemradio', { name: 'Sede Arequipa' }))
-    expect(onSearchChange).toHaveBeenLastCalledWith({ ubicacion: undefined, sede: '200', mes: undefined })
-    expect(screen.queryByRole('menu', { name: 'Sedes' })).not.toBeInTheDocument()
-
-    await user.click(within(hero).getByRole('button', { name: /Cambiar sede/ }))
-    await user.click(within(screen.getByRole('menu', { name: 'Sedes' })).getByRole('menuitemradio', { name: /^Lima/ }))
-    expect(onSearchChange).toHaveBeenLastCalledWith({ ubicacion: '15', sede: undefined, mes: undefined })
-  })
-
-  it('con una sola sede, su nombre es solo texto', async () => {
-    const one: HeadquartersResponse = { count: 1, results: [energyHeadquarters.results[1]] }
-    setSession({ is_user_water_monitoring: false })
-    mockApi({ headquarters: one })
-    renderPage(<GeneralDashboardContent search={{}} onSearchChange={vi.fn()} />)
-
-    const hero = await screen.findByRole('region', { name: 'Gasto total · Sede Arequipa · 2026' })
-    expect(hero).toHaveTextContent('Lo que gastó Sede Arequipa en 2026')
-    expect(within(hero).queryByRole('button', { name: /Cambiar sede/ })).not.toBeInTheDocument()
-  })
-
-  it('sin ciclos en la sede elegida, igual se puede cambiar de sede', async () => {
-    mockApi()
-    vi.spyOn(yearlyApi, 'fetchConsumptionYearly').mockResolvedValue(buildResponse({ headquarterIds: [200], years: [] }))
-    renderPage(<GeneralDashboardContent search={{ sede: '200' }} onSearchChange={vi.fn()} />)
-
-    expect(await screen.findByText('Todavía no hay ciclos de facturación para esta selección.')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Cambiar sede/ })).toHaveTextContent('Sede Arequipa')
-  })
-
-  it('con varias sedes, compara las sedes con lo que trae consumption-yearly, sin pedir tableros ni cargos', async () => {
-    const distribution = vi.spyOn(consumptionApi, 'fetchConsumptionDistribution')
-    const charges = vi.spyOn(billingCalculateApi, 'fetchBillingCalculate')
-    mockApi()
-    renderPage(<GeneralDashboardContent search={{}} onSearchChange={vi.fn()} />)
-
-    // Central: luz S/1,400 + agua S/720; Arequipa: luz S/350 + agua S/1,360
-    const ranking = await screen.findByRole('heading', { name: 'Gasto por sede · todo el año' })
-    const card = ranking.closest('section')!
-    expect(card).toHaveTextContent('Sede Central es el 55% del total · gastó 1.2× lo de Sede Arequipa')
-    const rows = within(card).getAllByRole('button', { name: /^Ver solo|Sede/ })
-    expect(rows[0]).toHaveTextContent('Sede Central')
-    expect(rows[0]).toHaveTextContent('S/2,120 · 55%')
-    expect(rows[1]).toHaveTextContent('S/1,710 · 45%')
-    expect(distribution).not.toHaveBeenCalled()
-    expect(charges).not.toHaveBeenCalled()
-  })
-
-  it('con un mes elegido, compara las sedes en ese mes y un clic en una sede la elige sin perder el mes', async () => {
-    const user = userEvent.setup()
-    const onSearchChange = vi.fn()
-    mockApi()
-    renderPage(<GeneralDashboardContent search={{ mes: '2' }} onSearchChange={onSearchChange} />)
-
-    // Febrero: Central S/900 + S/320; Arequipa S/150 + S/720
-    const card = (await screen.findByRole('heading', { name: 'Gasto por sede · Febrero' })).closest('section')!
-    expect(card).toHaveTextContent('S/1,220 · 58%')
-    expect(card).toHaveTextContent('S/870 · 42%')
-    await user.click(within(card).getByRole('button', { name: /Sede Central/ }))
-    expect(onSearchChange).toHaveBeenLastCalledWith({ sede: '199', mes: '2' })
-  })
-
-  it('en consumo, cada servicio compara las sedes en su unidad', async () => {
-    mockApi()
-    renderPage(<GeneralDashboardContent search={{ ver: 'consumo' }} onSearchChange={vi.fn()} />)
-
-    const luz = (await screen.findByRole('heading', { name: 'Luz por sede · todo el año' })).closest('section')!
-    expect(luz).toHaveTextContent('2,100 kWh · 75%')
-    const agua = screen.getByRole('heading', { name: 'Agua por sede · todo el año' }).closest('section')!
-    expect(agua).toHaveTextContent('170 m³ · 65%')
-  })
-
-  it('con una sede, muestra sus ciclos y cuánto cambió cada uno contra el anterior', async () => {
-    const user = userEvent.setup()
-    const onSearchChange = vi.fn()
-    mockApi()
-    renderPage(<GeneralDashboardContent search={{ ubicacion: '4' }} onSearchChange={onSearchChange} />)
-
-    expect(await screen.findByRole('heading', { name: /^Ciclos de facturación/ })).toHaveTextContent('Sede Arequipa')
-    const luz = screen.getByRole('table', { name: 'Ciclos de luz 2026' })
-    const [, february, january] = within(luz).getAllByRole('row')
-    // Febrero S/150 vs enero S/200
-    expect(february).toHaveTextContent('Febrero')
-    expect(february).toHaveTextContent('300 kWh')
-    expect(february).toHaveTextContent('−S/50.00')
-    expect(february).toHaveTextContent('−25.0%')
-    expect(january).toHaveTextContent('S/200')
-    await user.click(within(february).getByRole('button', { name: 'Febrero' }))
-    expect(onSearchChange).toHaveBeenLastCalledWith({ mes: '2' })
-  })
-
-  it('el ciclo en curso no se compara con el anterior', async () => {
-    const open = buildResponse({
-      headquarterIds: [200],
-      years: [
-        {
-          year: 2026,
-          months: { 1: { consumption: 400, amount: 200 }, 2: { consumption: 100, amount: 50, reasons: ['current_cycle'] } },
-        },
-      ],
-    })
-    mockApi()
-    vi.spyOn(yearlyApi, 'fetchConsumptionYearly').mockImplementation(async (resource) =>
-      resource === 'water' ? arequipaWater : open
-    )
-    renderPage(<GeneralDashboardContent search={{ ubicacion: '4' }} onSearchChange={vi.fn()} />)
-
-    const luz = await screen.findByRole('table', { name: 'Ciclos de luz 2026' })
-    const [, february] = within(luz).getAllByRole('row')
-    expect(february).toHaveTextContent('en curso')
-    expect(february).not.toHaveTextContent('%')
-    expect(screen.getByRole('region', { name: /^Gasto total/ })).toHaveTextContent('Febrero sigue abierto: suma hasta hoy')
-  })
-
-  it('un mes con ciclo en otra moneda no se rotula «Sin ciclo de facturación»', async () => {
-    setSession({ is_user_water_monitoring: false })
-    const mixed = buildResponse({
-      headquarterIds: [200],
-      years: [
-        {
-          year: 2026,
-          months: {
-            1: { consumption: 400, amount: 20, currency: 'PEN' },
-            2: { consumption: 400, amount: 20, currency: 'PEN' },
-            3: { consumption: 400, amount: 20, currency: 'PEN' },
-            4: { consumption: 300, amount: 900, currency: 'USD' },
+    it('el ciclo en curso no se avisa en la cabecera: la distribución lo marca y no lo compara', async () => {
+      const open = buildResponse({
+        headquarterIds: [200],
+        years: [
+          {
+            year: 2026,
+            months: { 1: { consumption: 400, amount: 200 }, 2: { consumption: 100, amount: 50, reasons: ['current_cycle'] } },
           },
-        },
-      ],
-    })
-    mockApi()
-    vi.spyOn(yearlyApi, 'fetchConsumptionYearly').mockResolvedValue(mixed)
-    renderPage(<GeneralDashboardContent search={{ ubicacion: '4' }} onSearchChange={vi.fn()} />)
+        ],
+      })
+      mockApi()
+      vi.spyOn(yearlyApi, 'fetchConsumptionYearly').mockImplementation(async (resource) =>
+        resource === 'water' ? arequipaWater : open
+      )
+      renderPage(<GeneralDashboardContent search={{ ubicacion: '4' }} onSearchChange={vi.fn()} />)
 
-    const [months] = await screen.findAllByRole('group', { name: 'Meses de 2026' })
-    expect(within(months).getByRole('button', { name: /^Enero 2026/ })).toHaveAccessibleName('Enero 2026: en S/')
-    expect(screen.queryByText(/Sin ciclo de facturación · ene/)).not.toBeInTheDocument()
-    expect(screen.getByText('Luz: ene–mar con monto en otra moneda')).toBeInTheDocument()
+      const luz = await screen.findByRole('table', { name: 'Luz: distribución de 2026' })
+      const [, , february] = within(luz).getAllByRole('row')
+      expect(february).toHaveTextContent('Febrero')
+      expect(february).toHaveTextContent('en curso')
+      expect(february).not.toHaveTextContent('%')
+      expect(screen.getByRole('region', { name: /^Gasto total/ })).not.toHaveTextContent('sigue abierto')
+    })
+
+    it('con 3 meses cerrados o más marca el promedio, y las barras bajo el promedio van más claras', async () => {
+      setSession({ is_user_water_monitoring: false })
+      const three = buildResponse({
+        headquarterIds: [200],
+        years: [{ year: 2026, months: { 1: { consumption: 1, amount: 100 }, 2: { consumption: 1, amount: 400 }, 3: { consumption: 1, amount: 100 } } }],
+      })
+      mockApi()
+      vi.spyOn(yearlyApi, 'fetchConsumptionYearly').mockResolvedValue(three)
+      renderPage(<GeneralDashboardContent search={{ ubicacion: '4' }} onSearchChange={vi.fn()} />)
+
+      // (100 + 400 + 100) / 3
+      expect(await screen.findByText('Promedio S/200 al mes')).toBeInTheDocument()
+      expect(screen.getByRole('group', { name: 'Gasto total' })).toHaveTextContent('≈ S/200 al mes')
+      expect(screen.getByText('Barras más claras: bajo el promedio')).toBeInTheDocument()
+    })
+
+    it('con un solo servicio muestra solo ese, sin selector «Luz | Agua»', async () => {
+      setSession({ is_user_water_monitoring: false })
+      mockApi()
+      renderPage(<GeneralDashboardContent search={{}} onSearchChange={vi.fn()} />)
+
+      expect(await screen.findByRole('group', { name: 'Monto total de luz' })).toHaveTextContent('S/1,750')
+      expect(screen.getAllByRole('group', { name: /meses de 2026/ })).toHaveLength(1)
+      expect(waterHeadquartersApi.fetchWaterHeadquarters).not.toHaveBeenCalled()
+      // Las tarjetas no hablan del agua
+      expect(screen.queryByRole('group', { name: /de agua$/ })).not.toBeInTheDocument()
+      expect(screen.queryByRole('group', { name: 'Servicio' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('group', { name: 'Parte del gasto de cada servicio' })).not.toBeInTheDocument()
+    })
+
+    it('el consumo de luz lleva al Mapa de Red con las mismas sedes que se ven aquí', async () => {
+      mockApi()
+      const view = renderPage(<GeneralDashboardContent search={{}} onSearchChange={vi.fn()} />)
+
+      // Todas las sedes aquí → todas las sedes en el mapa
+      const luz = await screen.findByRole('group', { name: 'Consumo total de luz' })
+      expect(within(luz).getByRole('link', { name: /Ver dónde se consume/ })).toHaveAttribute(
+        'href',
+        '/energia/dashboard/mapa?sede=todas&periodo=mes'
+      )
+      // El agua no tiene mapa
+      expect(within(screen.getByRole('group', { name: 'Consumo total de agua' })).queryByRole('link')).not.toBeInTheDocument()
+
+      // Una sola sede a la vista (Arequipa es la única de su departamento): el mapa abre esa
+      view.unmount()
+      renderPage(<GeneralDashboardContent search={{ ubicacion: '4' }} onSearchChange={vi.fn()} />)
+      const luzArequipa = await screen.findByRole('group', { name: 'Consumo total de luz' })
+      expect(within(luzArequipa).getByRole('link', { name: /Ver dónde se consume/ })).toHaveAttribute(
+        'href',
+        '/energia/dashboard/mapa?sede=200&periodo=mes'
+      )
+    })
+
+    it('con un mes elegido, el enlace al Mapa de Red sigue siendo el del mes en curso', async () => {
+      mockApi()
+      renderPage(<GeneralDashboardContent search={{ mes: '2' }} onSearchChange={vi.fn()} />)
+
+      const luz = await screen.findByRole('group', { name: 'Consumo total de luz' })
+      expect(within(luz).getByRole('link', { name: /Ver dónde se consume/ })).toHaveAttribute(
+        'href',
+        '/energia/dashboard/mapa?sede=todas&periodo=mes'
+      )
+      expect(screen.queryByRole('link', { name: /en el Mapa de Red/ })).not.toBeInTheDocument()
+    })
   })
 
-  it('con montos en dos monedas, el total dice de qué meses es y los demás van aparte con los suyos', async () => {
+  describe('gráficas por mes', () => {
+    it('en S/, cada servicio va en su gráfica (ya no en la misma barra), con su consumo al pasar el mouse', async () => {
+      mockApi()
+      renderPage(<GeneralDashboardContent search={{}} onSearchChange={vi.fn()} />)
+
+      expect(await screen.findByRole('heading', { name: 'Evolución del gasto en luz y agua' })).toBeInTheDocument()
+      const luz = screen.getByRole('group', { name: 'Luz: meses de 2026' })
+      const agua = screen.getByRole('group', { name: 'Agua: meses de 2026' })
+      expect(within(luz).getByRole('button', { name: /^Febrero 2026/ })).toHaveAccessibleName('Febrero 2026: Luz: S/1,050 (1,400 kWh)')
+      expect(within(agua).getByRole('button', { name: /^Febrero 2026/ })).toHaveAccessibleName('Febrero 2026: Agua: S/1,040 (130 m³)')
+    })
+
+    it('en consumo, cada servicio va en su gráfica y en su unidad, con el monto al pasar el mouse', async () => {
+      mockApi()
+      renderPage(<GeneralDashboardContent search={{ ver: 'consumo' }} onSearchChange={vi.fn()} />)
+
+      expect(await screen.findByRole('heading', { name: 'Evolución del consumo en luz y agua' })).toBeInTheDocument()
+      expect(within(screen.getByRole('group', { name: 'Luz: meses de 2026' })).getByRole('button', { name: /^Febrero 2026/ })).toHaveAccessibleName(
+        'Febrero 2026: Luz: 1,400 kWh (S/1,050)'
+      )
+      expect(within(screen.getByRole('group', { name: 'Agua: meses de 2026' })).getByRole('button', { name: /^Febrero 2026/ })).toHaveAccessibleName(
+        'Febrero 2026: Agua: 130 m³ (S/1,040)'
+      )
+    })
+
+    it('el selector «S/ | Consumo» cambia lo que muestran las gráficas', async () => {
+      const user = userEvent.setup()
+      const onSearchChange = vi.fn()
+      mockApi()
+      renderPage(<GeneralDashboardContent search={{}} onSearchChange={onSearchChange} />)
+
+      await screen.findByRole('group', { name: 'Gasto total' })
+      await user.click(screen.getByRole('button', { name: 'Consumo' }))
+      expect(onSearchChange).toHaveBeenLastCalledWith({ ver: 'consumo' })
+    })
+
+    it('sin mes en la URL no hay mes elegido; un clic elige el mes y otro clic lo suelta', async () => {
+      const user = userEvent.setup()
+      const onSearchChange = vi.fn()
+      mockApi()
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      const view = render(<GeneralDashboardContent search={{}} onSearchChange={onSearchChange} />, { wrapper })
+
+      const luzMonths = await screen.findByRole('group', { name: 'Luz: meses de 2026' })
+      const february = within(luzMonths).getByRole('button', { name: /^Febrero 2026/ })
+      expect(february).toHaveAttribute('aria-pressed', 'false')
+
+      await user.click(february)
+      expect(onSearchChange).toHaveBeenLastCalledWith({ mes: '2' })
+
+      view.rerender(<GeneralDashboardContent search={{ mes: '2' }} onSearchChange={onSearchChange} />)
+      const selected = within(screen.getByRole('group', { name: 'Luz: meses de 2026' })).getByRole('button', { name: /^Febrero 2026/ })
+      expect(selected).toHaveAttribute('aria-pressed', 'true')
+      await user.click(selected)
+      expect(onSearchChange).toHaveBeenLastCalledWith({ mes: undefined })
+    })
+
+    it('un mes con ciclo en otra moneda no se rotula «Sin ciclo de facturación»', async () => {
+      setSession({ is_user_water_monitoring: false })
+      const mixed = buildResponse({
+        headquarterIds: [200],
+        years: [
+          {
+            year: 2026,
+            months: {
+              1: { consumption: 400, amount: 20, currency: 'PEN' },
+              2: { consumption: 400, amount: 20, currency: 'PEN' },
+              3: { consumption: 400, amount: 20, currency: 'PEN' },
+              4: { consumption: 300, amount: 900, currency: 'USD' },
+            },
+          },
+        ],
+      })
+      mockApi()
+      vi.spyOn(yearlyApi, 'fetchConsumptionYearly').mockResolvedValue(mixed)
+      renderPage(<GeneralDashboardContent search={{ ubicacion: '4' }} onSearchChange={vi.fn()} />)
+
+      const months = await screen.findByRole('group', { name: 'Luz: meses de 2026' })
+      expect(within(months).getByRole('button', { name: /^Enero 2026/ })).toHaveAccessibleName('Enero 2026: en S/')
+      expect(screen.queryByText(/Sin ciclo de facturación · ene/)).not.toBeInTheDocument()
+      expect(screen.getByText('Luz: ene–mar con monto en otra moneda')).toBeInTheDocument()
+    })
+  })
+
+  describe('filtros', () => {
+    it('sin sidebar, los módulos están en el menú «Módulos» de la barra, como en el Mapa de Red', async () => {
+      const user = userEvent.setup()
+      mockApi()
+      renderPage(<GeneralDashboardContent search={{}} onSearchChange={vi.fn()} />)
+
+      await screen.findByRole('group', { name: 'Gasto total' })
+      await user.click(screen.getByRole('button', { name: /Módulos/ }))
+      expect(within(screen.getByRole('navigation')).getByRole('link', { name: /Mapa de Red/ })).toBeInTheDocument()
+    })
+
+    it('arriba se eligen la ubicación y el inmueble', async () => {
+      const user = userEvent.setup()
+      const onSearchChange = vi.fn()
+      mockApi()
+      renderPage(<GeneralDashboardContent search={{ mes: '2' }} onSearchChange={onSearchChange} />)
+
+      await screen.findByRole('group', { name: 'Gasto total' })
+      expect(within(screen.getByRole('group', { name: 'Ubicación' })).getByRole('combobox')).toHaveTextContent('Todas')
+      expect(within(screen.getByRole('group', { name: 'Inmuebles' })).getByRole('combobox')).toHaveTextContent('Todos los inmuebles')
+
+      await pickFilter(user, 'Inmuebles', 'Sede Arequipa')
+      expect(onSearchChange).toHaveBeenLastCalledWith({ sede: '200', mes: undefined })
+
+      // Otra ubicación: todos sus inmuebles
+      await pickFilter(user, 'Ubicación', 'Lima')
+      expect(onSearchChange).toHaveBeenLastCalledWith({ ubicacion: '15', sede: undefined, mes: undefined })
+    })
+
+    it('con una ubicación elegida, el filtro de inmuebles lista solo los suyos', async () => {
+      const user = userEvent.setup()
+      mockApi()
+      renderPage(<GeneralDashboardContent search={{ ubicacion: '15' }} onSearchChange={vi.fn()} />)
+
+      await screen.findByRole('group', { name: 'Gasto total' })
+      await user.click(within(screen.getByRole('group', { name: 'Inmuebles' })).getByRole('combobox'))
+      expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Todos los inmuebles', 'Sede Central'])
+    })
+
+    it('el año siempre se ve y se elige en su selector', async () => {
+      const user = userEvent.setup()
+      const onSearchChange = vi.fn()
+      const withPrevious = buildResponse({
+        headquarterIds: [199, 200],
+        years: [
+          { year: 2025, months: { 1: month([{ id: 199, consumption: 800, amount: 400 }]) } },
+          { year: 2026, months: { 1: month([{ id: 199, consumption: 1000, amount: 500 }]) } },
+        ],
+      })
+      mockApi({ energy: withPrevious })
+      renderPage(<GeneralDashboardContent search={{}} onSearchChange={onSearchChange} />)
+
+      await screen.findByRole('group', { name: 'Gasto total' })
+      expect(within(screen.getByRole('group', { name: 'Año' })).getByRole('combobox')).toHaveTextContent('2026')
+      await pickFilter(user, 'Año', '2025')
+      expect(onSearchChange).toHaveBeenLastCalledWith({ anio: '2025', mes: undefined })
+    })
+
+    it('la ubicación filtra las sedes de los dos servicios', async () => {
+      const spy = mockApi()
+      renderPage(<GeneralDashboardContent search={{ ubicacion: '4' }} onSearchChange={vi.fn()} />)
+
+      // Arequipa (id 200) es la única sede del departamento 4 → pedido de una sede en cada servicio
+      expect(await screen.findByRole('group', { name: 'Gasto total' })).toHaveTextContent('S/1,710')
+      expect(spy).toHaveBeenCalledWith('energy', { kind: 'headquarter', headquarterId: 200 })
+      expect(spy).toHaveBeenCalledWith('water', { kind: 'headquarter', headquarterId: 200 })
+      expect(spy).not.toHaveBeenCalledWith('energy', expect.objectContaining({ kind: 'enterprise' }))
+    })
+
+    it('con un solo inmueble no hay nada que elegir: sin filtros de ubicación ni de inmueble', async () => {
+      const one: HeadquartersResponse = { count: 1, results: [energyHeadquarters.results[1]] }
+      setSession({ is_user_water_monitoring: false })
+      mockApi({ headquarters: one })
+      renderPage(<GeneralDashboardContent search={{}} onSearchChange={vi.fn()} />)
+
+      const hero = await screen.findByRole('region', { name: 'Gasto total · Sede Arequipa · 2026' })
+      expect(hero).toHaveTextContent('Lo que gastó Sede Arequipa en 2026')
+      expect(screen.queryByRole('group', { name: 'Ubicación' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('group', { name: 'Inmuebles' })).not.toBeInTheDocument()
+      expect(screen.getByRole('group', { name: 'Año' })).toBeInTheDocument()
+    })
+
+    it('sin ciclos en la sede elegida, igual se puede cambiar de inmueble', async () => {
+      mockApi()
+      vi.spyOn(yearlyApi, 'fetchConsumptionYearly').mockResolvedValue(buildResponse({ headquarterIds: [200], years: [] }))
+      renderPage(<GeneralDashboardContent search={{ sede: '200' }} onSearchChange={vi.fn()} />)
+
+      expect(await screen.findByText('Todavía no hay ciclos de facturación para esta selección.')).toBeInTheDocument()
+      expect(within(screen.getByRole('group', { name: 'Inmuebles' })).getByRole('combobox')).toHaveTextContent('Sede Arequipa')
+    })
+  })
+
+  describe('TOP de inmuebles', () => {
+    it('ordena los inmuebles de cada servicio con su monto y su consumo, sin pedir tableros ni cargos', async () => {
+      const user = userEvent.setup()
+      const distribution = vi.spyOn(consumptionApi, 'fetchConsumptionDistribution')
+      const charges = vi.spyOn(billingCalculateApi, 'fetchBillingCalculate')
+      mockApi()
+      renderPage(<GeneralDashboardContent search={{}} onSearchChange={vi.fn()} />)
+
+      // Luz: Central S/500 + S/900, Arequipa S/200 + S/150
+      await screen.findByRole('heading', { name: 'TOP 2 · Inmuebles con mayor gasto · 2026' })
+      const card = cardOf('TOP 2 · Inmuebles con mayor gasto · 2026')
+      expect(card).toHaveTextContent('Sede Central es el 80% del total · gastó 4× lo de Sede Arequipa')
+      const luz = within(card).getAllByRole('listitem')
+      expect(luz[0]).toHaveTextContent('Sede Central')
+      expect(luz[0]).toHaveTextContent('S/1,400')
+      expect(luz[0]).toHaveTextContent('2,100 kWh')
+      expect(luz[1]).toHaveTextContent('S/350')
+
+      // El agua, en el mismo TOP: Arequipa S/640 + S/720 va primero
+      await user.click(within(card).getByRole('button', { name: 'Agua' }))
+      const agua = within(within(card).getByRole('list', { name: 'Agua: inmuebles con mayor gasto' })).getAllByRole('listitem')
+      expect(agua[0]).toHaveTextContent('Sede Arequipa')
+      expect(agua[0]).toHaveTextContent('S/1,360')
+      expect(agua[0]).toHaveTextContent('170 m³')
+      expect(distribution).not.toHaveBeenCalled()
+      expect(charges).not.toHaveBeenCalled()
+    })
+
+    it('cada tarjeta tiene su selector «Luz | Agua»: cambiar una no cambia las demás', async () => {
+      const user = userEvent.setup()
+      mockApi()
+      renderPage(<GeneralDashboardContent search={{}} onSearchChange={vi.fn()} />)
+
+      const top = (await screen.findByRole('heading', { name: /^TOP 2/ })).closest('section')!
+      await user.click(within(top).getByRole('button', { name: 'Agua' }))
+      expect(within(top).getByRole('list', { name: 'Agua: inmuebles con mayor gasto' })).toBeInTheDocument()
+      expect(screen.getByRole('table', { name: 'Luz: distribución de 2026' })).toBeInTheDocument()
+      expect(screen.getByRole('table', { name: 'Hallazgos de luz 2026' })).toBeInTheDocument()
+    })
+
+    it('empieza por el servicio del header (Energía o Agua)', async () => {
+      localStorage.setItem('zeia-resource', 'water')
+      mockApi()
+      renderPage(<GeneralDashboardContent search={{}} onSearchChange={vi.fn()} />)
+
+      expect(await screen.findByRole('list', { name: 'Agua: inmuebles con mayor gasto' })).toBeInTheDocument()
+      expect(screen.getByRole('table', { name: 'Agua: distribución de 2026' })).toBeInTheDocument()
+    })
+
+    it('con un mes elegido, el TOP es de ese mes y un clic en un inmueble lo elige sin perder el mes', async () => {
+      const user = userEvent.setup()
+      const onSearchChange = vi.fn()
+      mockApi()
+      renderPage(<GeneralDashboardContent search={{ mes: '2' }} onSearchChange={onSearchChange} />)
+
+      // Febrero: Central S/900, Arequipa S/150
+      await screen.findByRole('heading', { name: 'TOP 2 · Inmuebles con mayor gasto · Febrero 2026' })
+      const card = cardOf('TOP 2 · Inmuebles con mayor gasto · Febrero 2026')
+      expect(card).toHaveTextContent('S/900')
+      expect(card).toHaveTextContent('S/150')
+      await user.click(within(card).getByRole('button', { name: /Sede Central/ }))
+      expect(onSearchChange).toHaveBeenLastCalledWith({ sede: '199', mes: '2' })
+    })
+
+    it('en consumo, ordena por consumo y muestra el monto debajo', async () => {
+      mockApi()
+      renderPage(<GeneralDashboardContent search={{ ver: 'consumo' }} onSearchChange={vi.fn()} />)
+
+      await screen.findByRole('heading', { name: 'TOP 2 · Inmuebles con mayor consumo · 2026' })
+      const [central] = within(screen.getByRole('list', { name: 'Luz: inmuebles con mayor consumo' })).getAllByRole('listitem')
+      expect(central).toHaveTextContent('2,100 kWh')
+      expect(central).toHaveTextContent('S/1,400')
+    })
+
+    it('con un inmueble, el TOP es de sus meses y un clic elige el mes', async () => {
+      const user = userEvent.setup()
+      const onSearchChange = vi.fn()
+      mockApi()
+      renderPage(<GeneralDashboardContent search={{ ubicacion: '4' }} onSearchChange={onSearchChange} />)
+
+      // Arequipa, luz: enero S/200 y febrero S/150
+      await screen.findByRole('heading', { name: 'TOP 2 · Meses con mayor gasto · 2026' })
+      const card = cardOf('TOP 2 · Meses con mayor gasto · 2026')
+      expect(card).toHaveTextContent('Enero es el 57% del año')
+      const [first] = within(card).getAllByRole('listitem')
+      expect(first).toHaveTextContent('Enero')
+      expect(first).toHaveTextContent('S/200')
+      await user.click(within(first).getByRole('button'))
+      expect(onSearchChange).toHaveBeenLastCalledWith({ mes: '1' })
+    })
+  })
+
+  describe('distribución del año', () => {
+    it('cada mes con su consumo, su monto y su período; un clic en el mes lo elige', async () => {
+      const user = userEvent.setup()
+      const onSearchChange = vi.fn()
+      mockApi()
+      renderPage(<GeneralDashboardContent search={{ ubicacion: '4' }} onSearchChange={onSearchChange} />)
+
+      expect(await screen.findByRole('heading', { name: 'Distribución de consumo en el año 2026' })).toBeInTheDocument()
+      const luz = screen.getByRole('table', { name: 'Luz: distribución de 2026' })
+      const [header, january, february] = within(luz).getAllByRole('row')
+      expect(header).toHaveTextContent('Consumo en kWh')
+      expect(header).toHaveTextContent('Monto en S/')
+      expect(january).toHaveTextContent('Enero')
+      expect(february).toHaveTextContent('300 kWh')
+      expect(february).toHaveTextContent('S/150')
+      expect(february).toHaveTextContent('1 feb – 28 feb')
+      await user.click(within(february).getByRole('button', { name: 'Febrero' }))
+      expect(onSearchChange).toHaveBeenLastCalledWith({ mes: '2' })
+
+      // El agua, en la misma tarjeta
+      await user.click(within(cardOf('Distribución de consumo en el año 2026')).getByRole('button', { name: 'Agua' }))
+      expect(screen.getByRole('table', { name: 'Agua: distribución de 2026' })).toHaveTextContent('90 m³')
+    })
+
+    it('con varios inmuebles, suma los inmuebles de cada mes', async () => {
+      mockApi()
+      renderPage(<GeneralDashboardContent search={{}} onSearchChange={vi.fn()} />)
+
+      const luz = await screen.findByRole('table', { name: 'Luz: distribución de 2026' })
+      const [, , february] = within(luz).getAllByRole('row')
+      expect(february).toHaveTextContent('1,400 kWh')
+      expect(february).toHaveTextContent('S/1,050')
+    })
+  })
+
+  describe('hallazgos', () => {
+    it('con varios inmuebles, dice cuál consume más y cuál subió más de un mes a otro; un clic elige el inmueble', async () => {
+      const user = userEvent.setup()
+      const onSearchChange = vi.fn()
+      mockApi()
+      renderPage(<GeneralDashboardContent search={{}} onSearchChange={onSearchChange} />)
+
+      expect(await screen.findByRole('heading', { name: 'Hallazgos detectados del 2026' })).toBeInTheDocument()
+      const [, top, rise] = within(screen.getByRole('table', { name: 'Hallazgos de luz 2026' })).getAllByRole('row')
+      // Central: 2,100 de 2,800 kWh; enero S/500 → febrero S/900
+      expect(top).toHaveTextContent('Sede Central')
+      expect(top).toHaveTextContent('Luz')
+      expect(top).toHaveTextContent('Es el inmueble con mayor consumo: 2,100 kWh, el 75% del total')
+      expect(rise).toHaveTextContent('Febrero facturó S/400 más que enero (+80.0%)')
+      await user.click(within(rise).getByRole('button', { name: 'Sede Central' }))
+      expect(onSearchChange).toHaveBeenLastCalledWith({ sede: '199', mes: undefined })
+    })
+
+    it('con un inmueble, habla de sus meses', async () => {
+      mockApi()
+      renderPage(<GeneralDashboardContent search={{ ubicacion: '4' }} onSearchChange={vi.fn()} />)
+
+      // Arequipa, luz: enero S/200 → febrero S/150
+      const table = await screen.findByRole('table', { name: 'Hallazgos de luz 2026' })
+      expect(table).toHaveTextContent('Febrero facturó S/50.00 menos que enero (−25.0%)')
+    })
+  })
+
+  it('con montos en dos monedas, el total va en la principal y los demás van aparte con sus meses', async () => {
     setSession({ is_user_water_monitoring: false })
     const mixed = buildResponse({
       headquarterIds: [200],
@@ -544,18 +639,19 @@ describe('GeneralDashboardContent', () => {
     renderPage(<GeneralDashboardContent search={{ ubicacion: '4' }} onSearchChange={vi.fn()} />)
 
     const total = await screen.findByRole('group', { name: 'Gasto total' })
-    // $1,200 de nov–dic; los S/ de mar–may no se suman
-    expect(total).toHaveTextContent('$1,200nov–dic')
+    // $1,200 (nov–dic), sin rótulo de meses al lado; los S/ de mar–may no se suman
+    expect(total).toHaveTextContent('$1,200')
+    expect(total).not.toHaveTextContent('nov–dic')
     expect(total).toHaveTextContent('+ S/60.00 (mar–may) en otra moneda: no se suma al total')
     // Un solo mes cerrado en $: sin promedio por mes
     expect(total).not.toHaveTextContent('al mes')
-    // El año no cuenta como facturados los meses en S/
-    const hero = screen.getByRole('region', { name: /^Gasto total/ })
-    expect(hero).toHaveTextContent('2 de 12 meses facturados en $ · 1 nov → 31 dic (hasta hoy)')
-    expect(screen.getByRole('complementary', { name: 'Dónde se concentra el gasto' })).toHaveTextContent(
-      'Noviembre es el 75% del total en $'
-    )
-    // La luz: el consumo es de los 5 meses con ciclo (mar–may y nov–dic) y el monto en $ solo de nov–dic
-    expect(screen.getByRole('group', { name: 'Luz' })).toHaveTextContent('1,600 kWh(5 meses)$1,200 (nov–dic)')
+    expect(cardOf('TOP 2 · Meses con mayor gasto · 2026')).toHaveTextContent('Noviembre es el 75% del total en $')
+    // Las tarjetas solo llevan la cifra, sin los meses al lado
+    const consumption = screen.getByRole('group', { name: 'Consumo total de luz' })
+    expect(consumption).toHaveTextContent('1,600 kWh')
+    expect(consumption).not.toHaveTextContent('5 meses')
+    const amount = screen.getByRole('group', { name: 'Monto total de luz' })
+    expect(amount).toHaveTextContent('$1,200')
+    expect(amount).not.toHaveTextContent('nov–dic')
   })
 })
