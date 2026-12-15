@@ -15,7 +15,19 @@ import { useConsumptionYearly } from '../hooks/use-consumption-yearly'
 import { mergeYearlySedes, resolveSedeSelection } from '../lib/yearly-sedes'
 import { cycleRows, describeSedeGap, monthsInOtherCurrency, otherCurrencyAmounts, topSedes } from '../lib/sede-breakdown'
 import { detectFindings, type Finding } from '../lib/findings'
-import { paramToNumber, type GeneralSearch } from '../lib/yearly-search'
+import { MAX_COMPARE_YEARS, paramToNumber, parseYearList, type GeneralSearch } from '../lib/yearly-search'
+import {
+  availableYears,
+  monthOrder,
+  CALENDAR_YEAR,
+  resolveCompareYears,
+  sedeVariations,
+  unitPrice,
+  yearLabel,
+  yearLine,
+  type CompareMeasure,
+  type YearLinePoint,
+} from '../lib/year-compare'
 import {
   amountIn,
   amountsOf,
@@ -24,7 +36,6 @@ import {
   compareSameMonths,
   findYear,
   isCurrentCycle,
-  isUnsettled,
   latestCalculatedAt,
   monthOf,
   monthlyAverage,
@@ -64,6 +75,9 @@ import { TopRanking, type TopRow } from '../components/top-ranking'
 import { DistributionTable, type DistributionRow } from '../components/distribution-table'
 import { FindingsTable, type FindingTarget } from '../components/findings-table'
 import { ChartLegend, DeltaText, ErrorLine, SectionCard, StateCard } from '../components/year-ui'
+import { YearCompareChart, type YearCompareLine } from '../components/year-compare-chart'
+import { YearMultiSelect } from '../components/year-multi-select'
+import { ZeiaSelect } from '@/components/ui/select'
 
 const NO_SEDES: YearlySede[] = []
 const RESOURCE_ICON = { energy: Zap, water: Droplets } as const
@@ -71,6 +85,17 @@ const RESOURCE_ICON = { energy: Zap, water: Droplets } as const
 const NEUTRAL_COLOR = '#4D5A63'
 /** Filas del TOP antes de «Ver todos», como en el diseño (TOP 5). */
 const TOP_LIMIT = 5
+/** Filas del TOP de variación entre años, como en el diseño (TOP 10). */
+const VARIATION_LIMIT = 10
+/** Color de cada año en la gráfica «al año», del más reciente al más antiguo (como en el diseño). */
+const YEAR_COLORS = ['#00B7CA', '#E71D36', '#B8BEC3', '#FF6B35', '#4D5A63', '#9B5DE5']
+/** Selector compacto (32 px de alto) dentro de las tarjetas. */
+const COMPACT_TRIGGER = 'h-8 gap-2 py-0 pl-3 pr-9 text-[13px]'
+
+/** «+4,200 m³» / «−4,200 m³». */
+function signed(value: number, format: (v: number) => string): string {
+  return `${value > 0 ? '+' : value < 0 ? '−' : ''}${format(Math.abs(value))}`
+}
 
 export interface GeneralDashboardProps {
   search: GeneralSearch
@@ -81,7 +106,7 @@ export interface GeneralDashboardProps {
 export function GeneralDashboardPage(props: GeneralDashboardProps) {
   return (
     // Sin sidebar, como el Mapa de Red: todo el ancho para las gráficas; los módulos van en el menú «Módulos».
-    <DashboardShell showSidebar={false}>
+    <DashboardShell showSidebar={false} showResourceSwitcher={false}>
       <GeneralDashboardContent {...props} />
     </DashboardShell>
   )
@@ -194,7 +219,11 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
     metric: (value: YearlyMetric) => onSearchChange({ ver: value === 'consumo' ? 'consumo' : undefined }),
     // Otro clic en el mes elegido lo suelta: vuelve al año.
     month: (value: number) => onSearchChange({ mes: value === selectedMonth ? undefined : String(value) }),
+    measure: (value: CompareMeasure) => onSearchChange({ medida: value === 'consumo' ? undefined : value }),
+    compareYears: (values: number[]) => onSearchChange({ anios: values.join(',') }),
   }
+  // Calendario de la comparación entre años: enero a diciembre (el Año Toronto está en pausa).
+  const calendar = CALENDAR_YEAR
 
   // Del resumen al detalle, con lo mismo que se ve aquí: la sede a la vista o, si son
   // varias, todas las sedes juntas en el Mapa de Red.
@@ -408,7 +437,6 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
     const updated = formatCalculatedAt(
       lanes.map((l) => latestCalculatedAt(l.yearData)).filter((v): v is string => v != null).sort().pop() ?? null
     )
-    const hasUnsettled = lanes.some((l) => Array.from({ length: 12 }, (_, i) => isUnsettled(monthOf(l.yearData, i + 1))).some(Boolean))
     const multiSede = selection.ids.length > 1
     const selectSede = (id: number) =>
       onSearchChange({ sede: String(id), mes: selectedMonth != null ? String(selectedMonth) : undefined })
@@ -455,7 +483,6 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
           return {
             value,
             previous: l.previous[i],
-            unsettled: isUnsettled(month),
             inProgress: isCurrentCycle(month),
             hasCycle: !!month?.has_cycle,
             missingLabel: missingLabel(month),
@@ -541,7 +568,6 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
             ...lanes.map((l) => ({ kind: 'bar' as const, label: l.meta.label, color: l.meta.color })),
             ...(chartRows.some((r) => r.average) ? [{ kind: 'average' as const, label: 'Promedio mensual' }] : []),
             ...(hasPrevious ? [{ kind: 'previous' as const, label: `${year - 1}, mismo mes` }] : []),
-            ...(hasUnsettled ? [{ kind: 'unsettled' as const, label: 'Puede cambiar', color: '#88939B' }] : []),
           ]}
           notes={[
             ...(chartRows.some((r) => r.average) ? ['Barras más claras: bajo el promedio'] : []),
@@ -662,7 +688,7 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
             rate: formatRate(row.rate),
             period: formatPeriod(row.data.period_start, row.data.period_end),
             change: row.pctYearAgo,
-            tag: row.inProgress ? 'en curso' : isUnsettled(row.data) ? 'puede cambiar' : null,
+            tag: row.inProgress ? 'en curso' : null,
           })
         ),
     }))
@@ -727,6 +753,200 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
       </ServiceSection>
     )
 
+    // ─── Comparación entre años: una línea por año, en consumo, monto o monto por unidad ───
+    const requestedMeasure: CompareMeasure = search.medida && commonCurrency ? search.medida : 'consumo'
+    const order = monthOrder(calendar)
+    const requestedYears = parseYearList(search.anios)
+    const symbol = commonCurrency ? currencySymbol(commonCurrency).trim() : null
+    const compareServices = lanes.map((l) => {
+      // La tarifa (monto del mes ÷ consumo del mes) solo con un inmueble: con varios no se muestra.
+      const canUnit = l.sedeIds.length === 1
+      const measure: CompareMeasure = requestedMeasure === 'unitario' && !canUnit ? 'consumo' : requestedMeasure
+      const options = availableYears(l.response, calendar)
+      const selectedYears = resolveCompareYears(options, requestedYears, year)
+      // El más reciente en celeste, como en el diseño.
+      const colorOf = (y: number) => YEAR_COLORS[Math.max(0, selectedYears.length - 1 - selectedYears.indexOf(y)) % YEAR_COLORS.length]
+      const lines: YearCompareLine[] = selectedYears.map((y) => ({
+        year: y,
+        label: yearLabel(y, calendar),
+        color: colorOf(y),
+        points: yearLine(l.response, y, calendar, measure, commonCurrency),
+      }))
+      const formatPoint = (p: YearLinePoint) => {
+        const both = [formatConsumption(p.consumption, l.unit), p.amount != null ? formatAmount(p.amount, commonCurrency) : null]
+          .filter(Boolean)
+          .join(' = ')
+        if (measure !== 'unitario') return both
+        const price = unitPrice(p.amount, p.consumption)
+        // Solo el precio de cada kWh (o m³): el consumo y el monto del mes confunden aquí.
+        return price != null ? (formatRate({ value: price, currency: commonCurrency, unit: l.unit }) ?? '—') : 'sin dato'
+      }
+      const formatAxis = (v: number) =>
+        measure === 'consumo'
+          ? formatCompact(v)
+          : measure === 'monto'
+            ? formatCompactAmount(v, commonCurrency)
+            : `${symbol ?? ''}${formatNumber(v, 2)}`
+      const label = l.meta.label.toLowerCase()
+      return {
+        key: l.resource,
+        label: l.meta.label,
+        icon: l.icon,
+        color: l.meta.color,
+        unit: l.unit,
+        lines,
+        options: options.map((y) => ({ value: y, label: yearLabel(y, calendar), color: selectedYears.includes(y) ? colorOf(y) : undefined })),
+        selectedYears,
+        formatPoint,
+        formatAxis,
+        title:
+          measure === 'consumo'
+            ? `Consumo de ${label} al año en ${l.unit}`
+            : measure === 'monto'
+              ? `Gasto de ${label} al año en ${symbol}`
+              : `Costo de ${label} por ${l.unit} al año`,
+        measure,
+        canUnit,
+        hasInProgress: lines.some((line) => line.points.some((p) => p.inProgress && p.value != null)),
+      }
+    })
+    const compareCard = (
+      <ServiceSection
+        services={compareServices}
+        preferred={headerResource}
+        title={(s) => s.title}
+        description={(s) =>
+          `Comparativo mensual ${s.measure === 'monto' ? `en ${symbol}` : s.measure === 'unitario' ? `en ${symbol} por ${s.unit}` : `por ${s.unit}`}`
+        }
+      >
+        {(s) => (
+          <div className="px-3 pb-4 pt-3 sm:px-5">
+            <div className="mb-3 flex flex-wrap items-end gap-x-4 gap-y-2">
+              <div className="ml-auto flex flex-wrap items-center gap-2">
+                <ToolbarSegmented
+                  label="Medida"
+                  options={[
+                    { value: 'consumo', label: s.unit },
+                    { value: 'monto', label: symbol ?? 'Monto', disabled: !commonCurrency },
+                    ...(s.canUnit
+                      ? [{ value: 'unitario' as const, label: `${symbol ?? 'Monto'} por ${s.unit}`, disabled: !commonCurrency }]
+                      : []),
+                  ]}
+                  value={s.measure}
+                  onChange={set.measure}
+                />
+                {s.options.length > 0 && (
+                  <YearMultiSelect options={s.options} selected={s.selectedYears} onChange={set.compareYears} max={MAX_COMPARE_YEARS} />
+                )}
+              </div>
+            </div>
+            {s.lines.length > 0 ? (
+              <YearCompareChart
+                key={s.key}
+                label={`${s.title}: ${s.lines.map((line) => line.label).join(', ')}`}
+                lines={s.lines}
+                months={order}
+                formatAxis={s.formatAxis}
+                formatPoint={s.formatPoint}
+              />
+            ) : (
+              <p className="rounded-lg bg-black/[0.03] px-3 py-4 text-center text-sm text-text-muted">
+                Sin ciclos de {s.label.toLowerCase()} para comparar.
+              </p>
+            )}
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-text-secondary">
+              {[...s.lines].sort((a, b) => a.year - b.year).map((line) => (
+                <span key={line.year} className="inline-flex items-center gap-1.5">
+                  <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: line.color }} />
+                  <span className="font-mono tabular-nums">{line.label}</span>
+                </span>
+              ))}
+              {s.hasInProgress && <span className="text-[11px] text-text-muted">Punto hueco: ciclo en curso</span>}
+            </div>
+          </div>
+        )}
+      </ServiceSection>
+    )
+
+    // ─── TOP de variación: los inmuebles con mayor diferencia de consumo vs el año anterior ───
+    const variationServices = lanes
+      .filter((l) => l.sedeIds.length > 1)
+      .map((l) => {
+        const rows = sedeVariations({
+          series: l.series,
+          sedeIds: l.sedeIds,
+          names: sedeNames,
+          year,
+          month: selectedMonth,
+          cal: calendar,
+          currency: commonCurrency,
+        })
+        return {
+          key: l.resource,
+          label: l.meta.label,
+          icon: l.icon,
+          color: l.meta.color,
+          unit: l.unit,
+          rows: rows.map(
+            (r): TopRow => ({
+              key: String(r.id),
+              name: r.name,
+              value: Math.abs(r.diff),
+              primary: signed(r.diff, (v) => formatConsumption(v, l.unit)),
+              secondary: r.amountDiff != null && commonCurrency ? signed(r.amountDiff, (v) => formatAmount(v, commonCurrency)) : null,
+              change: r.pct,
+              title: `Ver solo ${r.name}`,
+            })
+          ),
+        }
+      })
+    const pairLabel = `${yearLabel(year - 1, calendar)}/${yearLabel(year, calendar)}`
+    const variationPeriod = selectedMonth != null ? `${monthName(selectedMonth, 'title')}` : 'meses con dato en los dos años'
+    const variationCard =
+      variationServices.length > 0 ? (
+        <ServiceSection
+          services={variationServices}
+          preferred={headerResource}
+          title={() => `TOP ${VARIATION_LIMIT} · Mayor variación entre ${pairLabel}`}
+          description={(s) => `Diferencia de consumo por inmueble en ${s.unit} · ${variationPeriod} · sin el ciclo en curso`}
+        >
+          {(s) => (
+            <div className="px-3 pb-3 pt-3">
+              <div className="mb-2 flex justify-end px-2">
+                <div className="w-[170px]">
+                  <ZeiaSelect
+                    options={[
+                      { value: 'anio', label: 'Año completo' },
+                      ...order.map((m) => ({ value: String(m), label: monthName(m, 'title') })),
+                    ]}
+                    value={selectedMonth != null ? String(selectedMonth) : 'anio'}
+                    onChange={(value) => onSearchChange({ mes: value === 'anio' ? undefined : value })}
+                    icon={CalendarRange}
+                    triggerClassName={COMPACT_TRIGGER}
+                  />
+                </div>
+              </div>
+              <TopRanking
+                key={s.key}
+                label={`${s.label}: inmuebles con mayor variación de consumo`}
+                rows={s.rows}
+                color={s.color}
+                onSelect={(key) => selectSede(Number(key))}
+                limit={VARIATION_LIMIT}
+                moreLabel={(n) => `Ver los ${n} inmuebles`}
+                emptyText={`Ningún inmueble tiene consumo de ${s.label.toLowerCase()} ${selectedMonth != null ? `en ${monthName(selectedMonth)} ` : ''}en ${yearLabel(year - 1, calendar)} y ${yearLabel(year, calendar)} para comparar.`}
+              />
+              {s.rows.length > 0 && (
+                <p className="mt-2 inline-flex items-center gap-1.5 px-2 text-[11px] text-text-muted">
+                  <MousePointerClick className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  Clic en un inmueble para ver solo ese
+                </p>
+              )}
+            </div>
+          )}
+        </ServiceSection>
+      ) : null
+
     body = (
       <div className="space-y-4">
         {failed.length > 0 && (
@@ -745,11 +965,13 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
         <div className="flex flex-col gap-4 xl:grid xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] xl:items-start">
           <div className="contents xl:flex xl:flex-col xl:gap-4">
             <div className="order-1 xl:order-none">{chartCard}</div>
-            <div className="order-3 xl:order-none">{distributionCard}</div>
+            <div className="order-3 xl:order-none">{compareCard}</div>
+            <div className="order-5 xl:order-none">{distributionCard}</div>
           </div>
           <div className="contents xl:flex xl:flex-col xl:gap-4">
             <div className="order-2 xl:order-none">{topCard}</div>
-            <div className="order-4 xl:order-none">{findingsCard}</div>
+            {variationCard && <div className="order-4 xl:order-none">{variationCard}</div>}
+            <div className="order-6 xl:order-none">{findingsCard}</div>
           </div>
         </div>
       </div>

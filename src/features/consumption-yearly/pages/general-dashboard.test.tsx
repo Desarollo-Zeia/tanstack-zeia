@@ -27,6 +27,17 @@ vi.mock('@tanstack/react-router', () => ({
   },
 }))
 
+// Chart.js no dibuja en jsdom: la gráfica «al año» se reemplaza por la lista de sus líneas.
+vi.mock('react-chartjs-2', () => ({
+  Line: ({ data, 'aria-label': label }: { data: { labels: string[]; datasets: Array<{ label: string; data: Array<number | null> }> }; 'aria-label'?: string }) => (
+    <ul aria-label={label}>
+      {data.datasets.map((d) => (
+        <li key={d.label}>{`${d.label}: ${d.data.map((v) => v ?? '—').join(' ')}`}</li>
+      ))}
+    </ul>
+  ),
+}))
+
 function renderPage(ui: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>)
@@ -144,6 +155,11 @@ function mockApi({
 /** La tarjeta (sección) de un título. */
 function cardOf(heading: string | RegExp) {
   return screen.getByRole('heading', { name: heading }).closest('section')!
+}
+
+/** Espera a que cargue la tarjeta de un título. */
+async function waitForCard(heading: string | RegExp) {
+  return (await screen.findByRole('heading', { name: heading })).closest('section')!
 }
 
 /** Abre un filtro de la barra de arriba y elige una opción. */
@@ -653,5 +669,117 @@ describe('GeneralDashboardContent', () => {
     const amount = screen.getByRole('group', { name: 'Monto total de luz' })
     expect(amount).toHaveTextContent('$1,200')
     expect(amount).not.toHaveTextContent('nov–dic')
+  })
+  describe('comparación entre años', () => {
+    // Dos años por sede: 2025 y 2026 (enero y febrero).
+    const twoYears = buildResponse({
+      headquarterIds: [199, 200],
+      years: [
+        {
+          year: 2025,
+          months: {
+            1: month([
+              { id: 199, consumption: 800, amount: 400 },
+              { id: 200, consumption: 900, amount: 450 },
+            ]),
+            2: month([
+              { id: 199, consumption: 1000, amount: 800 },
+              { id: 200, consumption: 350, amount: 175 },
+            ]),
+          },
+        },
+        {
+          year: 2026,
+          months: {
+            1: month([
+              { id: 199, consumption: 1000, amount: 500 },
+              { id: 200, consumption: 400, amount: 200 },
+            ]),
+            2: month([
+              { id: 199, consumption: 1100, amount: 900 },
+              { id: 200, consumption: 300, amount: 150 },
+            ]),
+          },
+        },
+      ],
+    })
+
+    beforeEach(() => setSession({ is_user_water_monitoring: false }))
+
+    it('una línea por año, por defecto el año que se ve y los anteriores, en el consumo', async () => {
+      mockApi({ energy: twoYears })
+      renderPage(<GeneralDashboardContent search={{}} onSearchChange={vi.fn()} />)
+
+      const chart = await screen.findByRole('list', { name: /^Consumo de luz al año en kWh/ })
+      expect(chart).toHaveTextContent('2025: 1700 1350')
+      expect(chart).toHaveTextContent('2026: 1400 1400')
+    })
+
+    it('los años y la medida se eligen en la tarjeta y van en la URL', async () => {
+      const user = userEvent.setup()
+      const onSearchChange = vi.fn()
+      mockApi({ energy: twoYears })
+      renderPage(<GeneralDashboardContent search={{}} onSearchChange={onSearchChange} />)
+
+      const card = await waitForCard(/^Consumo de luz al año en kWh/)
+      await user.click(within(card).getByRole('button', { name: /^Años a comparar/ }))
+      await user.click(within(card).getByRole('checkbox', { name: '2025' }))
+      expect(onSearchChange).toHaveBeenLastCalledWith({ anios: '2026' })
+
+      // Con todos los inmuebles no hay tarifa
+      expect(within(card).queryByRole('button', { name: 'S/ por kWh' })).not.toBeInTheDocument()
+      expect(within(card).queryByRole('button', { name: 'Año Toronto' })).not.toBeInTheDocument()
+    })
+
+    it('con un inmueble, S/ por kWh es el monto del mes entre su consumo', async () => {
+      const user = userEvent.setup()
+      const onSearchChange = vi.fn()
+      mockApi({ energy: twoYears })
+      renderPage(<GeneralDashboardContent search={{ sede: '200', medida: 'unitario', anios: '2026' }} onSearchChange={onSearchChange} />)
+
+      const chart = await screen.findByRole('list', { name: /^Costo de luz por kWh al año/ })
+      // Arequipa sola: ene 2026: 200 / 400 = 0.5; feb: 150 / 300 = 0.5
+      expect(chart).toHaveTextContent('2026: 0.5 0.5')
+      await user.click(within(cardOf(/^Costo de luz por kWh al año/)).getByRole('button', { name: 'kWh' }))
+      expect(onSearchChange).toHaveBeenLastCalledWith({ medida: undefined })
+    })
+
+    it('con todos los inmuebles, una URL con S/ por kWh muestra el consumo', async () => {
+      mockApi({ energy: twoYears })
+      renderPage(<GeneralDashboardContent search={{ medida: 'unitario' }} onSearchChange={vi.fn()} />)
+
+      expect(await screen.findByRole('list', { name: /^Consumo de luz al año en kWh/ })).toBeInTheDocument()
+    })
+
+    it('el TOP de variación ordena los inmuebles por la diferencia de consumo, subidas y bajadas', async () => {
+      const user = userEvent.setup()
+      const onSearchChange = vi.fn()
+      mockApi({ energy: twoYears })
+      renderPage(<GeneralDashboardContent search={{}} onSearchChange={onSearchChange} />)
+
+      const list = await screen.findByRole('list', { name: 'Luz: inmuebles con mayor variación de consumo' })
+      const rows = within(list).getAllByRole('button')
+      // Arequipa: 700 vs 1,250 (−550); Central: 2,100 vs 1,800 (+300)
+      expect(rows[0]).toHaveTextContent('Sede Arequipa')
+      expect(rows[0]).toHaveTextContent('−550 kWh')
+      expect(rows[0]).toHaveTextContent('−S/275')
+      expect(rows[1]).toHaveTextContent('Sede Central')
+      expect(rows[1]).toHaveTextContent('+300 kWh')
+      expect(screen.getByRole('heading', { name: 'TOP 10 · Mayor variación entre 2025/2026' })).toBeInTheDocument()
+
+      await user.click(rows[1])
+      expect(onSearchChange).toHaveBeenLastCalledWith({ sede: '199', mes: undefined })
+    })
+
+    it('con un mes elegido, el TOP de variación compara solo ese mes', async () => {
+      mockApi({ energy: twoYears })
+      renderPage(<GeneralDashboardContent search={{ mes: '1' }} onSearchChange={vi.fn()} />)
+
+      const list = await screen.findByRole('list', { name: 'Luz: inmuebles con mayor variación de consumo' })
+      const rows = within(list).getAllByRole('button')
+      // Enero: Arequipa 400 vs 900 (−500), Central 1,000 vs 800 (+200)
+      expect(rows[0]).toHaveTextContent('−500 kWh')
+      expect(rows[1]).toHaveTextContent('+200 kWh')
+    })
   })
 })

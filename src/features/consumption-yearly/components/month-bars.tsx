@@ -7,8 +7,6 @@ export interface MonthBarDatum {
   value: number | null
   /** Mismo mes del año anterior (se dibuja como una marca punteada). */
   previous: number | null
-  /** El dato todavía puede cambiar (ciclo en curso, lecturas tardías, sin totales). */
-  unsettled: boolean
   /** Es el ciclo vigente: va a medias, así que no se compara con el año anterior. */
   inProgress?: boolean
   /** Hay ciclo aunque no haya valor que dibujar (p. ej. su monto está en otra moneda): no es un hueco. */
@@ -54,8 +52,6 @@ interface MonthBarsProps {
 
 /** Las barras más altas ocupan esta fracción del alto: el resto queda para los textos de encima. */
 const BAR_ROOM = 0.7
-/** Rayas blancas encima de la barra: el dato puede cambiar. */
-const UNSETTLED_STRIPES = 'repeating-linear-gradient(135deg, transparent 0 5px, rgba(255,255,255,0.5) 5px 9px)'
 /** Las barras quedan debajo del borde de arriba de cada columna (`pt-1`). */
 const COLUMN_TOP = 4
 
@@ -101,7 +97,7 @@ export function MonthBars({
           const description = [
             `${name} ${year}: ${hasValue ? `${formatFull(d.value!)}${detail}` : d.hasCycle ? (d.missingLabel ?? 'ciclo sin dato') : 'sin ciclo de facturación'}`,
             d.previous != null ? `${name} ${year - 1}: ${formatFull(d.previous)}` : null,
-            d.inProgress ? 'ciclo en curso' : d.unsettled ? 'puede cambiar' : null,
+            d.inProgress ? 'ciclo en curso' : null,
           ]
             .filter(Boolean)
             .join('. ')
@@ -128,11 +124,7 @@ export function MonthBars({
                       quiet && !selected && 'opacity-45 group-hover:opacity-80'
                     )}
                     style={{ height: `${Math.max(heightOf(d.value!), 1.5)}%`, backgroundColor: color }}
-                  >
-                    {d.unsettled && (
-                      <span aria-hidden="true" className="absolute inset-0" style={{ backgroundImage: UNSETTLED_STRIPES }} />
-                    )}
-                  </span>
+                  />
                 ) : d.hasCycle ? (
                   // Hay ciclo pero no valor en esta unidad o moneda: un rótulo chico en lugar de la barra.
                   <span className="absolute inset-x-0 bottom-1 hidden justify-center sm:flex">
