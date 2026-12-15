@@ -9,15 +9,17 @@ interface DashboardShellProps {
    * pasa al menú «Módulos» de la página (`ModulesMenu`).
    */
   showSidebar?: boolean
+  /** `false` en pantallas que no cambian de recurso (Dashboard General). */
+  showResourceSwitcher?: boolean
 }
 
-export function DashboardShell({ children, showSidebar = true }: DashboardShellProps) {
+export function DashboardShell({ children, showSidebar = true, showResourceSwitcher = true }: DashboardShellProps) {
   return (
     // Alto fijo (h-dvh): el scroll vive en <main>, así el header y el sidebar no se
     // desplazan y los elementos `sticky` del contenido (p. ej. el detalle y la bandeja
     // del Mapa de Red) funcionan. Con `min-h-screen` scrolleaba la ventana y `sticky` no.
     <div className="h-dvh flex flex-col bg-[#F2F2F2]">
-      <DashboardHeader />
+      <DashboardHeader showResourceSwitcher={showResourceSwitcher} />
       <div className="flex flex-1 overflow-hidden">
         {showSidebar && <DashboardSidebar />}
         <main className="flex-1 overflow-y-auto overflow-x-hidden p-4 lg:p-6">

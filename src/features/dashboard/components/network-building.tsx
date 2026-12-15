@@ -236,8 +236,6 @@ export function NetworkBuildingView({
           )}
         </div>
       </div>
-
-      <p className="mt-3 text-[11px] text-text-muted">Fuente: {layout.source}. Piloto: los datos están en el frontend.</p>
     </div>
   )
 }

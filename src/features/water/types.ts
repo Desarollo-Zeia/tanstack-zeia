@@ -10,6 +10,8 @@ export interface WaterPipe {
 export interface WaterHeadquarter {
   id: number
   name: string
+  /** Nombre real de la sede, solo para reconocer su edificio. La UI muestra `name` (alias de la demo). */
+  original_name?: string
   is_active: boolean
   /** `null` si la sede no tiene departamento asignado. Opcional: las respuestas antiguas no lo traen. */
   department?: HeadquarterDepartment | null
