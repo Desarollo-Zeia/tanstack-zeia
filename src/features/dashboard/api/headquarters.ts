@@ -1,6 +1,11 @@
 import { apiFetch } from '@/lib/api-client'
+import { demoAlias } from '@/lib/demo-anonymize'
 import type { HeadquartersResponse } from '../types'
 
-export function fetchHeadquarters(): Promise<HeadquartersResponse> {
-  return apiFetch<HeadquartersResponse>('/user/headquarters/')
+export async function fetchHeadquarters(): Promise<HeadquartersResponse> {
+  const data = await apiFetch<HeadquartersResponse>('/user/headquarters/')
+  return {
+    ...data,
+    results: data.results.map((hq) => ({ ...hq, original_name: hq.name, name: demoAlias(hq.name) })),
+  }
 }

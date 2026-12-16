@@ -15,7 +15,6 @@ import { cn } from '@/lib/utils'
 
 export function DashboardSidebar() {
   const [collapsed, setCollapsed] = useState(false)
-  const { user } = useAuth()
 
   return (
     <aside
@@ -30,7 +29,7 @@ export function DashboardSidebar() {
             'absolute left-1/2 -translate-x-1/2 font-semibold text-text-primary text-sm tracking-tight',
             collapsed && 'hidden'
           )}>
-          {user?.companies?.[0]?.name || 'ZEIA Energy'}
+          ZEIA Energy
         </span>
         <button
           className={cn(

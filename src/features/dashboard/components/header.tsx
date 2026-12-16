@@ -1,15 +1,17 @@
 import { LogOut } from 'lucide-react'
 import { useAuth } from '@/features/auth/hooks/use-auth'
-import { useResource } from '@/features/auth/hooks/use-resource'
 import { useRouter } from '@tanstack/react-router'
 import { resetEnergyAnalytics } from '@/lib/analytics'
-import { PeakPowerNotice } from './peak-power-notice'
 import { ResourceSwitcher } from './resource-switcher'
 
 
-export function DashboardHeader() {
-  const { logout, maxdemand } = useAuth()
-  const { resource } = useResource()
+interface DashboardHeaderProps {
+  /** `false` en pantallas que no cambian de recurso (Dashboard General). */
+  showResourceSwitcher?: boolean
+}
+
+export function DashboardHeader({ showResourceSwitcher = true }: DashboardHeaderProps) {
+  const { logout } = useAuth()
   const router = useRouter()
 
   const handleLogout = () => {
@@ -29,8 +31,12 @@ export function DashboardHeader() {
             className="h-8 w-auto object-contain"
           />
         </div>
-        <div className="h-6 w-px bg-border" />
-        <ResourceSwitcher />
+        {showResourceSwitcher && (
+          <>
+            <div className="h-6 w-px bg-border" />
+            <ResourceSwitcher />
+          </>
+        )}
       </div>
 
       {/* Right Section */}
@@ -43,10 +49,6 @@ export function DashboardHeader() {
         >
           {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
         </button> */}
-
-        {/* Peak power notice (solo energía: el concepto no aplica a agua;
-            y solo si el usuario tiene maxdemand en true) */}
-        {resource === 'energy' && maxdemand && <PeakPowerNotice />}
 
         {/* Logout */}
         <button

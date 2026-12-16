@@ -1,4 +1,4 @@
-import type { ConsumptionYearlyMonth, ConsumptionYearlyMonthBase, ConsumptionYearlyYear } from '../types'
+import type { ConsumptionYearlyMonth, ConsumptionYearlyYear } from '../types'
 import {
   amountIn,
   amountsOf,
@@ -12,9 +12,9 @@ import {
 } from './yearly-data'
 
 /**
- * Lo que se ve en lugar del Mapa de Red: cada sede, o cada ciclo de una sede, con
- * los datos de `consumption-yearly` y nada más (sin `billing-calculate` ni
- * `consumption-distribution`, que tardaban demasiado).
+ * Cada sede (el TOP de inmuebles) o cada ciclo de una sede (la distribución del
+ * año), con los datos de `consumption-yearly` y nada más (sin `billing-calculate`
+ * ni `consumption-distribution`, que tardaban demasiado).
  */
 
 // ─── Varias sedes: una fila por sede ──────────────────────────────────────────
@@ -95,8 +95,48 @@ export function rankSedes(input: {
     .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name))
 }
 
+/** Una sede del TOP de inmuebles: lo que la ordena y las dos cifras que se muestran. */
+export interface TopSedeRow {
+  id: number
+  name: string
+  /** Lo que ordena: el monto en `currency` o el consumo. */
+  total: number
+  consumption: number | null
+  amount: number | null
+  /** Parte del total de las sedes (0 a 1). */
+  share: number
+  /** Variación en % frente a los mismos meses del año anterior, sin el ciclo en curso. */
+  change: number | null
+}
+
+/**
+ * Las sedes de un servicio, de la más alta a la más baja en el año (o en el mes
+ * elegido), con su consumo y su monto: el TOP de inmuebles. Ordena por `metric`.
+ */
+export function topSedes(input: {
+  series: SedeSeries
+  sedeIds: number[]
+  names: Map<number, string>
+  year: number
+  month: number | null
+  metric: YearlyMetric
+  currency: string | null
+}): TopSedeRow[] {
+  const { series, sedeIds, names, year, month, metric, currency } = input
+  const rows = rankSedes({ sources: [{ key: 'top', label: '', color: '', series }], sedeIds, names, year, month, metric, currency })
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    total: row.total,
+    consumption: sumValues(limitTo(sedeYearValues(series, row.id, year, 'consumo', null), month)),
+    amount: currency ? sumValues(limitTo(sedeYearValues(series, row.id, year, 'monto', currency), month)) : null,
+    share: row.share,
+    change: row.change,
+  }))
+}
+
 /** La diferencia entre la primera y la última sede, en una frase: «A gastó 3.2× lo de B». */
-export function describeSedeGap(rows: SedeBreakdownRow[], metric: YearlyMetric): string | null {
+export function describeSedeGap(rows: Array<Pick<SedeBreakdownRow, 'name' | 'total' | 'share'>>, metric: YearlyMetric): string | null {
   if (rows.length < 2) return null
   const top = rows[0]
   const last = rows[rows.length - 1]
@@ -206,42 +246,7 @@ export function cycleRows(input: {
   return rows.reverse()
 }
 
-// ─── El año en una línea ──────────────────────────────────────────────────────
-
-export interface YearSpan {
-  /** Inicio del primer ciclo y fin del último ciclo que cuentan. */
-  start: string | null
-  end: string | null
-  /** Meses del año (1-12) que cuentan, en orden. */
-  months: number[]
-  /** El último ciclo sigue abierto: sus cifras suman hasta hoy. */
-  openMonth: number | null
-}
-
-/**
- * Qué meses del año entran (juntando luz y agua) y desde qué fecha hasta cuál.
- * Con `counts`, solo los meses que lo cumplen: p. ej. los que tienen monto en la
- * moneda del gasto total, para no contar como facturados los que no suman en él.
- */
-export function yearSpan(
-  years: Array<ConsumptionYearlyYear | null | undefined>,
-  counts: (month: ConsumptionYearlyMonthBase) => boolean = () => true
-): YearSpan {
-  let start: string | null = null
-  let end: string | null = null
-  let openMonth: number | null = null
-  const months = new Set<number>()
-  for (const year of years) {
-    for (const month of year?.months ?? []) {
-      if (!month.has_cycle || !counts(month)) continue
-      months.add(month.month)
-      if (month.period_start && (start == null || month.period_start < start)) start = month.period_start
-      if (month.period_end && (end == null || month.period_end > end)) end = month.period_end
-      if (isCurrentCycle(month)) openMonth = Math.max(openMonth ?? 0, month.month)
-    }
-  }
-  return { start, end, months: [...months].sort((a, b) => a - b), openMonth }
-}
+// ─── Montos en otra moneda ───────────────────────────────────────────────────
 
 /** Montos de un año en una moneda distinta a la principal, con sus meses: «S/1,764 · mar–oct». */
 export interface OtherCurrencyAmount {

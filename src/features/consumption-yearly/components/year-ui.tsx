@@ -166,7 +166,7 @@ export function DetailBlock({ label, children }: { label: string; children: Reac
 }
 
 export interface LegendItem {
-  kind: 'bar' | 'previous' | 'unsettled' | 'average'
+  kind: 'bar' | 'previous' | 'average'
   label: string
   color?: string
 }
@@ -183,15 +183,7 @@ export function ChartLegend({ legend, notes, hint }: { legend: LegendItem[]; not
             ) : item.kind === 'average' ? (
               <span className="w-4 border-t-[1.5px] border-dotted border-foreground/45" />
             ) : (
-              <span
-                className="h-2.5 w-2.5 rounded-sm"
-                style={{
-                  background:
-                    item.kind === 'unsettled'
-                      ? `repeating-linear-gradient(135deg, ${item.color ?? '#00B7CA'} 0 2px, ${item.color ?? '#00B7CA'}8C 2px 4px)`
-                      : item.color,
-                }}
-              />
+              <span className="h-2.5 w-2.5 rounded-sm" style={{ background: item.color }} />
             )}
             {item.label}
           </span>

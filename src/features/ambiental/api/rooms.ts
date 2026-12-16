@@ -1,4 +1,5 @@
 import { apiOcupacionalFetch } from '@/lib/ocupacional-api-client'
+import { demoAlias } from '@/lib/demo-anonymize'
 import type { Room, RoomsResponse } from '../types'
 
 export const ROOMS_PAGE_SIZE = 10
@@ -10,16 +11,23 @@ export interface FetchOcupacionalRoomsParams {
   offset: number
 }
 
-export function fetchOcupacionalRooms(
+export async function fetchOcupacionalRooms(
   params: FetchOcupacionalRoomsParams
 ): Promise<RoomsResponse> {
   const searchParams = new URLSearchParams({
     limit: String(params.limit),
     offset: String(params.offset),
   })
-  return apiOcupacionalFetch<RoomsResponse>(
+  const data = await apiOcupacionalFetch<RoomsResponse>(
     `/enterprise/api/enterprise/room-list/?${searchParams.toString()}`
   )
+  return {
+    ...data,
+    results: data.results.map((room) => ({
+      ...room,
+      headquarter: { ...room.headquarter, name: demoAlias(room.headquarter.name) },
+    })),
+  }
 }
 
 export async function fetchAllOcupacionalRooms(): Promise<Room[]> {

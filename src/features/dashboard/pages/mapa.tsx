@@ -132,8 +132,8 @@ export function MapaPage() {
   // ─── Vista Edificio (piloto): solo sedes con planos cargados en el frontend ──
   const { user } = useAuth()
   const companyNames = useMemo(() => (user?.companies ?? []).map((c) => c.name), [user])
-  const companyName = companyNames[0] ?? 'Tu empresa'
-  const buildingId = findBuildingId(currentHeadquarter?.name, companyNames)
+  const companyName = 'Todas las sedes'
+  const buildingId = findBuildingId(currentHeadquarter?.original_name ?? currentHeadquarter?.name, companyNames)
   const { data: buildingLayout } = useQuery({
     queryKey: ['building-layout', buildingId],
     queryFn: () => {
