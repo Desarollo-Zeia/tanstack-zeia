@@ -6,7 +6,9 @@ import { TanStackRouterVite } from '@tanstack/router-plugin/vite'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
-    TanStackRouterVite(),
+    // Cada pantalla en su propio archivo: el Mapa de Red no descarga el código de
+    // los demás módulos (antes todo iba en un solo archivo de 1.3 MB).
+    TanStackRouterVite({ autoCodeSplitting: true }),
     react(),
   ],
   resolve: {

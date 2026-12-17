@@ -11,6 +11,8 @@ interface DateRangePickerProps {
   value: DateRange
   onChange: (range: DateRange) => void
   placeholder?: string
+  /** Clases extra para el botón (p. ej. una versión compacta); el resto de módulos no lo usa. */
+  triggerClassName?: string
 }
 
 const MONTHS = [
@@ -53,7 +55,7 @@ function getFirstDayOfMonth(year: number, month: number): number {
   return day === 0 ? 6 : day - 1
 }
 
-export function DateRangePicker({ value, onChange, placeholder = 'Seleccionar fechas' }: DateRangePickerProps) {
+export function DateRangePicker({ value, onChange, placeholder = 'Seleccionar fechas', triggerClassName }: DateRangePickerProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [draftRange, setDraftRange] = useState<DateRange>(() => ({
     startDate: value.startDate,
@@ -182,6 +184,7 @@ export function DateRangePicker({ value, onChange, placeholder = 'Seleccionar fe
         className={cn(
           'flex items-center gap-2 px-4 py-2.5 rounded-lg border transition-all duration-200 text-sm',
           'bg-card border-border hover:border-primary/30 hover:shadow-soft',
+          triggerClassName,
           isOpen && 'border-primary ring-2 ring-primary/10 shadow-soft',
           !value.startDate && 'text-text-muted'
         )}

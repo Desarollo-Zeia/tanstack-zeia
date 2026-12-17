@@ -15,6 +15,8 @@ interface ZeiaSelectProps {
   placeholder?: string
   icon?: LucideIcon
   className?: string
+  /** Clases extra para el botón (p. ej. una versión compacta); el resto de módulos no lo usa. */
+  triggerClassName?: string
 }
 
 export function ZeiaSelect({
@@ -24,6 +26,7 @@ export function ZeiaSelect({
   placeholder = 'Seleccionar...',
   icon: Icon,
   className,
+  triggerClassName,
 }: ZeiaSelectProps) {
   const [isOpen, setIsOpen] = useState(false)
   const selectedIndex = options.findIndex((o) => o.value === value)
@@ -107,6 +110,7 @@ export function ZeiaSelect({
         className={cn(
           'w-full flex items-center gap-3 pr-12 pl-5 py-3 rounded-lg border transition-all duration-200 text-sm outline-none',
           'bg-card border-border hover:border-primary/30 hover:shadow-soft',
+          triggerClassName,
           'focus:ring-2 focus:ring-primary/10 focus:border-primary',
           isOpen && 'border-primary ring-2 ring-primary/10 shadow-soft'
         )}

@@ -1,3 +1,5 @@
+import type { HeadquarterDepartment } from '@/features/dashboard/types'
+
 export interface WaterPipe {
   id: number
   name: string
@@ -9,6 +11,8 @@ export interface WaterHeadquarter {
   id: number
   name: string
   is_active: boolean
+  /** `null` si la sede no tiene departamento asignado. Opcional: las respuestas antiguas no lo traen. */
+  department?: HeadquarterDepartment | null
   water_pipes: WaterPipe[]
 }
 

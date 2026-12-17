@@ -7,10 +7,18 @@ export interface ElectricalPanel {
   threads: number
 }
 
+/** Departamento (ubicación) de la sede: p. ej. { id: 15, name: 'Lima' }. */
+export interface HeadquarterDepartment {
+  id: number
+  name: string
+}
+
 export interface Headquarter {
   id: number
   name: string
   is_active: boolean
+  /** `null` si la sede no tiene departamento asignado. Opcional: las respuestas antiguas no lo traen. */
+  department?: HeadquarterDepartment | null
   electrical_panels: ElectricalPanel[]
   powers?: Array<{
     id: number

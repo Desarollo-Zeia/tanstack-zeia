@@ -3,6 +3,8 @@ import {
   normalizeModuleUrl,
   getResourceModuleUrls,
   getFirstResourceModuleUrl,
+  hasGeneralDashboard,
+  getDefaultLandingUrl,
 } from './modules'
 import type { User } from '@/features/auth/types'
 
@@ -118,5 +120,44 @@ describe('getFirstResourceModuleUrl', () => {
   it('returns null when user is null or resource has no modules', () => {
     expect(getFirstResourceModuleUrl(null, 'water')).toBeNull()
     expect(getFirstResourceModuleUrl(mockUser(), 'water')).toBeNull()
+  })
+})
+
+const TARIFARIO_MODULE = {
+  name: 'Gestión Energética',
+  url: null,
+  icon: '',
+  is_active: true,
+  children: [{ name: 'Consumo Tarifario', url: 'energia/dashboard/tarifario', icon: '' }],
+}
+
+describe('hasGeneralDashboard', () => {
+  it('lo tiene quien tiene agua, con o sin luz', () => {
+    expect(hasGeneralDashboard(mockUser())).toBe(true)
+    expect(hasGeneralDashboard(mockUser({ is_user_energy_monitoring: false }))).toBe(true)
+  })
+
+  it('con solo luz, únicamente si tiene el Consumo Tarifario', () => {
+    const energyOnly = { is_user_water_monitoring: false }
+    expect(hasGeneralDashboard(mockUser({ ...energyOnly, energy_modules: [TARIFARIO_MODULE] }))).toBe(true)
+    expect(hasGeneralDashboard(mockUser(energyOnly))).toBe(false)
+  })
+
+  it('no lo tiene un usuario sin luz ni agua ni una sesión vacía', () => {
+    expect(hasGeneralDashboard(mockUser({ is_user_energy_monitoring: false, is_user_water_monitoring: false }))).toBe(false)
+    expect(hasGeneralDashboard(null)).toBe(false)
+  })
+})
+
+describe('getDefaultLandingUrl', () => {
+  it('entra al Dashboard General cuando el usuario lo tiene', () => {
+    expect(getDefaultLandingUrl(mockUser())).toBe('/energia/dashboard/general')
+    expect(getDefaultLandingUrl(mockUser({ is_user_water_monitoring: false, energy_modules: [TARIFARIO_MODULE] }))).toBe(
+      '/energia/dashboard/general'
+    )
+  })
+
+  it('sin Dashboard General, con luz entra al Mapa de Red', () => {
+    expect(getDefaultLandingUrl(mockUser({ is_user_water_monitoring: false }))).toBe('/energia/dashboard/mapa')
   })
 })

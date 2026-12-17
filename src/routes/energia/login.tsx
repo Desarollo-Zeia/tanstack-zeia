@@ -5,7 +5,6 @@ import { Eye, EyeOff, Loader2, Activity, ArrowLeft } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { identifyEnergyUser } from '@/lib/analytics'
 import { requestToken, AuthError } from '@/features/auth/api/request-token'
-import { getFirstResourceModuleUrl } from '@/features/auth/lib/modules'
 import { useAuth } from '@/features/auth/hooks/use-auth'
 
 export const Route = createFileRoute('/energia/login')({
@@ -26,11 +25,8 @@ export function LoginPage() {
       setAuth(data)
       identifyEnergyUser(data.user)
 
-      const firstUrl =
-        getFirstResourceModuleUrl(data.user, 'energy') ??
-        getFirstResourceModuleUrl(data.user, 'water') ??
-        '/energia/dashboard/panel'
-      router.navigate({ to: firstUrl })
+      // Primero se elige el perfil (gerencia o especialista); de ahí va a su inicio.
+      router.navigate({ to: '/energia/roles' })
     },
     onError: (err: Error) => {
       if (err instanceof AuthError) {

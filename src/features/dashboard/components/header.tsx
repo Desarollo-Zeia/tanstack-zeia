@@ -1,15 +1,20 @@
 import { LogOut } from 'lucide-react'
 import { useAuth } from '@/features/auth/hooks/use-auth'
-import { useResource } from '@/features/auth/hooks/use-resource'
 import { useRouter } from '@tanstack/react-router'
 import { resetEnergyAnalytics } from '@/lib/analytics'
-import { PeakPowerNotice } from './peak-power-notice'
 import { ResourceSwitcher } from './resource-switcher'
+import { RoleSwitcher } from './role-switcher'
 
 
-export function DashboardHeader() {
-  const { logout, maxdemand } = useAuth()
-  const { resource } = useResource()
+interface DashboardHeaderProps {
+  /** `false` en pantallas que no cambian de recurso (Dashboard General). */
+  showResourceSwitcher?: boolean
+  /** `false` en la elección de perfil: ahí el perfil se elige en la página. */
+  showRoleSwitcher?: boolean
+}
+
+export function DashboardHeader({ showResourceSwitcher = true, showRoleSwitcher = true }: DashboardHeaderProps) {
+  const { logout } = useAuth()
   const router = useRouter()
 
   const handleLogout = () => {
@@ -29,12 +34,17 @@ export function DashboardHeader() {
             className="h-8 w-auto object-contain"
           />
         </div>
-        <div className="h-6 w-px bg-border" />
-        <ResourceSwitcher />
+        {showResourceSwitcher && (
+          <>
+            <div className="h-6 w-px bg-border" />
+            <ResourceSwitcher />
+          </>
+        )}
       </div>
 
       {/* Right Section */}
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-2">
+        {showRoleSwitcher && <RoleSwitcher />}
         {/* Theme Toggle */}
         {/* <button
           onClick={toggleTheme}
@@ -43,10 +53,6 @@ export function DashboardHeader() {
         >
           {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
         </button> */}
-
-        {/* Peak power notice (solo energía: el concepto no aplica a agua;
-            y solo si el usuario tiene maxdemand en true) */}
-        {resource === 'energy' && maxdemand && <PeakPowerNotice />}
 
         {/* Logout */}
         <button

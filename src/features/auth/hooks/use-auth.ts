@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react'
 import type { AuthResponse, User } from '@/features/auth/types'
 import { clearSessionCache } from '@/lib/query-client'
+import { ROLE_STORAGE_KEY } from './use-role'
 
 const AUTH_STORAGE_KEY = 'zeia-auth'
 const RESOURCE_STORAGE_KEY = 'zeia-resource'
@@ -33,6 +34,8 @@ export function useAuth() {
     clearSessionCache()
     // El recurso activo (energy/water) puede no existir para el nuevo usuario.
     localStorage.removeItem(RESOURCE_STORAGE_KEY)
+    // El perfil se elige en cada login (dos tarjetas: gerencia o especialista).
+    localStorage.removeItem(ROLE_STORAGE_KEY)
     const state: AuthState = {
       token: data.token,
       user: data.user,
@@ -46,6 +49,7 @@ export function useAuth() {
     clearSessionCache()
     localStorage.removeItem(AUTH_STORAGE_KEY)
     localStorage.removeItem(RESOURCE_STORAGE_KEY)
+    localStorage.removeItem(ROLE_STORAGE_KEY)
     setAuthState(null)
   }, [])
 
