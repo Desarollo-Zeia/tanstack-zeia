@@ -3,6 +3,7 @@ import { Link, useRouterState } from '@tanstack/react-router'
 import { ChevronLeft, ChevronRight, LayoutDashboard, Network, Sparkles, Zap } from 'lucide-react'
 import { useAuth } from '@/features/auth/hooks/use-auth'
 import { useResource } from '@/features/auth/hooks/use-resource'
+import { useRole } from '@/features/auth/hooks/use-role'
 import {
   ASSISTANT_URL,
   ENERGY_HOME_URL,
@@ -63,6 +64,7 @@ interface SidebarNavProps {
 export function SidebarNav({ collapsed = false, className, onNavigate }: SidebarNavProps) {
   const { user } = useAuth()
   const { resource } = useResource()
+  const { role } = useRole()
   const currentPath = useRouterState({ select: (state) => state.location.pathname })
 
   const modules =
@@ -82,33 +84,47 @@ export function SidebarNav({ collapsed = false, className, onNavigate }: Sidebar
   const showAssistantLink =
     resource === 'energy' && !getResourceModuleUrls(user, 'energy').includes(ASSISTANT_URL)
 
+  const generalLink = showGeneralLink ? (
+    <div className="mb-1">
+      <SidebarLink
+        href={GENERAL_DASHBOARD_URL}
+        icon=""
+        iconNode={<LayoutDashboard className="w-5 h-5 shrink-0" />}
+        label="Dashboard general"
+        collapsed={collapsed}
+        active={currentPath === GENERAL_DASHBOARD_URL}
+        onNavigate={onNavigate}
+      />
+    </div>
+  ) : null
+  const mapLink = showMapLink ? (
+    <div className="mb-1">
+      <SidebarLink
+        href={ENERGY_HOME_URL}
+        icon=""
+        iconNode={<Network className="w-5 h-5 shrink-0" />}
+        label="Mapa de Red"
+        collapsed={collapsed}
+        active={currentPath === ENERGY_HOME_URL}
+        onNavigate={onNavigate}
+      />
+    </div>
+  ) : null
+  // El especialista ve primero el Mapa de Red; gerencia, el Dashboard general.
+  const mapFirst = role === 'especialista'
+
   return (
     <nav className={className}>
-      {showGeneralLink && (
-        <div className="mb-1">
-          <SidebarLink
-            href={GENERAL_DASHBOARD_URL}
-            icon=""
-            iconNode={<LayoutDashboard className="w-5 h-5 shrink-0" />}
-            label="Dashboard general"
-            collapsed={collapsed}
-            active={currentPath === GENERAL_DASHBOARD_URL}
-            onNavigate={onNavigate}
-          />
-        </div>
-      )}
-      {showMapLink && (
-        <div className="mb-1">
-          <SidebarLink
-            href={ENERGY_HOME_URL}
-            icon=""
-            iconNode={<Network className="w-5 h-5 shrink-0" />}
-            label="Mapa de Red"
-            collapsed={collapsed}
-            active={currentPath === ENERGY_HOME_URL}
-            onNavigate={onNavigate}
-          />
-        </div>
+      {mapFirst ? (
+        <>
+          {mapLink}
+          {generalLink}
+        </>
+      ) : (
+        <>
+          {generalLink}
+          {mapLink}
+        </>
       )}
       {showAssistantLink && (
         <div className="mb-1">

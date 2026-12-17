@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as EnergiaRolesRouteImport } from './routes/energia/roles'
 import { Route as EnergiaLoginRouteImport } from './routes/energia/login'
 import { Route as AmbientalLoginRouteImport } from './routes/ambiental/login'
 import { Route as EnergiaDashboardTarifarioRouteImport } from './routes/energia/dashboard/tarifario'
@@ -45,6 +46,11 @@ const ProfileRoute = ProfileRouteImport.update({
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EnergiaRolesRoute = EnergiaRolesRouteImport.update({
+  id: '/energia/roles',
+  path: '/energia/roles',
   getParentRoute: () => rootRouteImport,
 } as any)
 const EnergiaLoginRoute = EnergiaLoginRouteImport.update({
@@ -195,6 +201,7 @@ export interface FileRoutesByFullPath {
   '/profile': typeof ProfileRoute
   '/ambiental/login': typeof AmbientalLoginRoute
   '/energia/login': typeof EnergiaLoginRoute
+  '/energia/roles': typeof EnergiaRolesRoute
   '/ambiental/dashboard/alertas': typeof AmbientalDashboardAlertasRoute
   '/ambiental/dashboard/analisis': typeof AmbientalDashboardAnalisisRouteWithChildren
   '/ambiental/dashboard/monitoreo': typeof AmbientalDashboardMonitoreoRoute
@@ -224,6 +231,7 @@ export interface FileRoutesByTo {
   '/profile': typeof ProfileRoute
   '/ambiental/login': typeof AmbientalLoginRoute
   '/energia/login': typeof EnergiaLoginRoute
+  '/energia/roles': typeof EnergiaRolesRoute
   '/ambiental/dashboard/alertas': typeof AmbientalDashboardAlertasRoute
   '/ambiental/dashboard/analisis': typeof AmbientalDashboardAnalisisRouteWithChildren
   '/ambiental/dashboard/monitoreo': typeof AmbientalDashboardMonitoreoRoute
@@ -254,6 +262,7 @@ export interface FileRoutesById {
   '/profile': typeof ProfileRoute
   '/ambiental/login': typeof AmbientalLoginRoute
   '/energia/login': typeof EnergiaLoginRoute
+  '/energia/roles': typeof EnergiaRolesRoute
   '/ambiental/dashboard/alertas': typeof AmbientalDashboardAlertasRoute
   '/ambiental/dashboard/analisis': typeof AmbientalDashboardAnalisisRouteWithChildren
   '/ambiental/dashboard/monitoreo': typeof AmbientalDashboardMonitoreoRoute
@@ -285,6 +294,7 @@ export interface FileRouteTypes {
     | '/profile'
     | '/ambiental/login'
     | '/energia/login'
+    | '/energia/roles'
     | '/ambiental/dashboard/alertas'
     | '/ambiental/dashboard/analisis'
     | '/ambiental/dashboard/monitoreo'
@@ -314,6 +324,7 @@ export interface FileRouteTypes {
     | '/profile'
     | '/ambiental/login'
     | '/energia/login'
+    | '/energia/roles'
     | '/ambiental/dashboard/alertas'
     | '/ambiental/dashboard/analisis'
     | '/ambiental/dashboard/monitoreo'
@@ -343,6 +354,7 @@ export interface FileRouteTypes {
     | '/profile'
     | '/ambiental/login'
     | '/energia/login'
+    | '/energia/roles'
     | '/ambiental/dashboard/alertas'
     | '/ambiental/dashboard/analisis'
     | '/ambiental/dashboard/monitoreo'
@@ -373,6 +385,7 @@ export interface RootRouteChildren {
   ProfileRoute: typeof ProfileRoute
   AmbientalLoginRoute: typeof AmbientalLoginRoute
   EnergiaLoginRoute: typeof EnergiaLoginRoute
+  EnergiaRolesRoute: typeof EnergiaRolesRoute
   AmbientalDashboardAlertasRoute: typeof AmbientalDashboardAlertasRoute
   AmbientalDashboardAnalisisRoute: typeof AmbientalDashboardAnalisisRouteWithChildren
   AmbientalDashboardMonitoreoRoute: typeof AmbientalDashboardMonitoreoRoute
@@ -408,6 +421,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/energia/roles': {
+      id: '/energia/roles'
+      path: '/energia/roles'
+      fullPath: '/energia/roles'
+      preLoaderRoute: typeof EnergiaRolesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/energia/login': {
@@ -629,6 +649,7 @@ const rootRouteChildren: RootRouteChildren = {
   ProfileRoute: ProfileRoute,
   AmbientalLoginRoute: AmbientalLoginRoute,
   EnergiaLoginRoute: EnergiaLoginRoute,
+  EnergiaRolesRoute: EnergiaRolesRoute,
   AmbientalDashboardAlertasRoute: AmbientalDashboardAlertasRoute,
   AmbientalDashboardAnalisisRoute: AmbientalDashboardAnalisisRouteWithChildren,
   AmbientalDashboardMonitoreoRoute: AmbientalDashboardMonitoreoRoute,

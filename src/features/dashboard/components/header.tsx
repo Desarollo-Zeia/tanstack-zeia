@@ -3,14 +3,17 @@ import { useAuth } from '@/features/auth/hooks/use-auth'
 import { useRouter } from '@tanstack/react-router'
 import { resetEnergyAnalytics } from '@/lib/analytics'
 import { ResourceSwitcher } from './resource-switcher'
+import { RoleSwitcher } from './role-switcher'
 
 
 interface DashboardHeaderProps {
   /** `false` en pantallas que no cambian de recurso (Dashboard General). */
   showResourceSwitcher?: boolean
+  /** `false` en la elección de perfil: ahí el perfil se elige en la página. */
+  showRoleSwitcher?: boolean
 }
 
-export function DashboardHeader({ showResourceSwitcher = true }: DashboardHeaderProps) {
+export function DashboardHeader({ showResourceSwitcher = true, showRoleSwitcher = true }: DashboardHeaderProps) {
   const { logout } = useAuth()
   const router = useRouter()
 
@@ -40,7 +43,8 @@ export function DashboardHeader({ showResourceSwitcher = true }: DashboardHeader
       </div>
 
       {/* Right Section */}
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-2">
+        {showRoleSwitcher && <RoleSwitcher />}
         {/* Theme Toggle */}
         {/* <button
           onClick={toggleTheme}

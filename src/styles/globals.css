@@ -382,6 +382,28 @@
   }
 }
 
+/* Elección de perfil: las barras del Dashboard general de la ilustración crecen al entrar */
+@keyframes role-bar-rise {
+  from {
+    transform: scaleY(0.12);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+.role-bar {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: role-bar-rise 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .role-bar {
+    animation: none;
+  }
+}
+
 /* ═══════════════════════════════════════════════════════════════════════
    MAPA DE RED — flujo de energía por los conductores y entrada de nodos
    ═══════════════════════════════════════════════════════════════════════ */
