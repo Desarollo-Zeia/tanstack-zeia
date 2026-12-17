@@ -133,7 +133,7 @@ export function MapaPage() {
   const { user } = useAuth()
   const companyNames = useMemo(() => (user?.companies ?? []).map((c) => c.name), [user])
   const companyName = 'Todas las sedes'
-  const buildingId = findBuildingId(currentHeadquarter?.original_name ?? currentHeadquarter?.name, companyNames)
+  const buildingId = findBuildingId(currentHeadquarter?.name, companyNames)
   const { data: buildingLayout } = useQuery({
     queryKey: ['building-layout', buildingId],
     queryFn: () => {
