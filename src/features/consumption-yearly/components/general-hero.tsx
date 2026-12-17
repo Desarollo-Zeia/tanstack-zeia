@@ -66,7 +66,10 @@ export function GeneralHero({
   shares = [],
 }: GeneralHeroProps) {
   const hasChange = change != null && change.pct != null && Number.isFinite(change.pct)
-  const bigText = 'text-[28px] font-bold leading-tight tracking-tight text-foreground sm:text-[32px]'
+  // Casi del tamaño del total de la derecha: es de lo que habla la cifra. En dos
+  // columnas (lg) baja un poco porque la izquierda es más angosta.
+  const bigText =
+    'text-[32px] font-bold leading-[1.1] tracking-tight text-foreground text-balance sm:text-[40px] lg:text-[36px] xl:text-[44px]'
 
   return (
     <section
@@ -78,10 +81,10 @@ export function GeneralHero({
         className="relative rounded-t-2xl border-b border-border/70 bg-[#F5F5F0] px-6 py-5 lg:rounded-l-2xl lg:rounded-tr-none lg:border-b-0 lg:border-r"
         style={GRID_BACKGROUND}
       >
-        <div className="space-y-4">
+        <div className="space-y-5">
           <ContextLine icon={Building2} label={scope.kind === 'sede' ? 'Inmueble' : 'Inmuebles'}>
             <p className={bigText}>{scope.title}</p>
-            {scope.detail && <p className="mt-0.5 text-sm text-text-secondary">{scope.detail}</p>}
+            {scope.detail && <p className="mt-1 text-base text-text-secondary">{scope.detail}</p>}
           </ContextLine>
           <ContextLine icon={CalendarDays} label="Año">
             <p className={`font-mono ${bigText}`}>{year}</p>

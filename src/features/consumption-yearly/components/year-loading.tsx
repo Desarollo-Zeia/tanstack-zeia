@@ -9,9 +9,9 @@ function HeroSkeleton() {
     >
       <div className="space-y-4 rounded-t-2xl bg-[#F5F5F0] px-6 py-5 lg:rounded-l-2xl lg:rounded-tr-none">
         <div className="h-3 w-16 animate-pulse rounded bg-black/[0.06]" />
-        <div className="h-8 w-2/3 animate-pulse rounded bg-black/[0.06]" />
+        <div className="h-9 w-2/3 animate-pulse rounded bg-black/[0.06] sm:h-11 lg:h-10 xl:h-12" />
         <div className="h-3 w-20 animate-pulse rounded bg-black/[0.06]" />
-        <div className="h-8 w-24 animate-pulse rounded bg-black/[0.06]" />
+        <div className="h-9 w-28 animate-pulse rounded bg-black/[0.06] sm:h-11 lg:h-10 xl:h-12" />
       </div>
       <div className="space-y-3 px-6 py-5 lg:pl-9">
         <div className="h-3 w-24 animate-pulse rounded bg-muted" />

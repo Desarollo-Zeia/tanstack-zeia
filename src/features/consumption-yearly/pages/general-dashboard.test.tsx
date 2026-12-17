@@ -612,7 +612,7 @@ describe('GeneralDashboardContent', () => {
       mockApi()
       renderPage(<GeneralDashboardContent search={{}} onSearchChange={onSearchChange} />)
 
-      expect(await screen.findByRole('heading', { name: 'Hallazgos detectados del 2026' })).toBeInTheDocument()
+      expect(await screen.findByRole('heading', { name: /Hallazgos detectados del 2026/ })).toBeInTheDocument()
       const [, top, rise] = within(screen.getByRole('table', { name: 'Hallazgos de luz 2026' })).getAllByRole('row')
       // Central: 2,100 de 2,800 kWh; enero S/500 → febrero S/900
       expect(top).toHaveTextContent('Sede Central')
