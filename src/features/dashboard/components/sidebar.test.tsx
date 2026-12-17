@@ -107,4 +107,14 @@ describe('SidebarNav — Dashboard general', () => {
 
     expect(screen.getAllByRole('link', { name: 'Dashboard general' })).toHaveLength(1)
   })
+
+  it('con perfil especialista, el Mapa de Red va primero', () => {
+    setSession(mockUser())
+    localStorage.setItem('zeia-role', 'especialista')
+    render(<SidebarNav />)
+
+    const links = screen.getAllByRole('link')
+    expect(links[0]).toHaveTextContent('Mapa de Red')
+    expect(links[1]).toHaveTextContent('Dashboard general')
+  })
 })

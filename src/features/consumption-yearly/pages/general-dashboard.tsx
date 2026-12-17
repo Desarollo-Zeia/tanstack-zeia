@@ -736,9 +736,15 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
         services={findingServices}
         preferred={headerResource}
         title={() => (
-          <span className="inline-flex items-center gap-2">
+          <span className="inline-flex flex-wrap items-center gap-2">
             <ScanSearch className="h-4 w-4 text-primary" aria-hidden="true" />
             Hallazgos detectados del {year}
+            <span
+              title="Próximamente: estos hallazgos se automatizarán con IA"
+              className="cursor-help whitespace-nowrap rounded-full bg-warning/10 px-2 py-0.5 text-[10px] font-semibold text-warning"
+            >
+              En desarrollo
+            </span>
           </span>
         )}
         description={() => 'Se considera hasta el último mes completo facturado'}

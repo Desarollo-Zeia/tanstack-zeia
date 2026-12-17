@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as EnergiaRolesRouteImport } from './routes/energia/roles'
 import { Route as EnergiaLoginRouteImport } from './routes/energia/login'
 import { Route as AmbientalLoginRouteImport } from './routes/ambiental/login'
 import { Route as EnergiaDashboardTarifarioRouteImport } from './routes/energia/dashboard/tarifario'
@@ -21,7 +22,6 @@ import { Route as EnergiaDashboardHomeRouteImport } from './routes/energia/dashb
 import { Route as EnergiaDashboardGeneralRouteImport } from './routes/energia/dashboard/general'
 import { Route as EnergiaDashboardDesbalanceRouteImport } from './routes/energia/dashboard/desbalance'
 import { Route as EnergiaDashboardComparadorRouteImport } from './routes/energia/dashboard/comparador'
-import { Route as EnergiaDashboardAsistenteRouteImport } from './routes/energia/dashboard/asistente'
 import { Route as EnergiaDashboardAlertasHistorialRouteImport } from './routes/energia/dashboard/alertas-historial'
 import { Route as EnergiaDashboardAlertasRouteImport } from './routes/energia/dashboard/alertas'
 import { Route as AmbientalDashboardRoomsRouteImport } from './routes/ambiental/dashboard/rooms'
@@ -45,6 +45,11 @@ const ProfileRoute = ProfileRouteImport.update({
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EnergiaRolesRoute = EnergiaRolesRouteImport.update({
+  id: '/energia/roles',
+  path: '/energia/roles',
   getParentRoute: () => rootRouteImport,
 } as any)
 const EnergiaLoginRoute = EnergiaLoginRouteImport.update({
@@ -99,12 +104,6 @@ const EnergiaDashboardComparadorRoute =
   EnergiaDashboardComparadorRouteImport.update({
     id: '/energia/dashboard/comparador',
     path: '/energia/dashboard/comparador',
-    getParentRoute: () => rootRouteImport,
-  } as any)
-const EnergiaDashboardAsistenteRoute =
-  EnergiaDashboardAsistenteRouteImport.update({
-    id: '/energia/dashboard/asistente',
-    path: '/energia/dashboard/asistente',
     getParentRoute: () => rootRouteImport,
   } as any)
 const EnergiaDashboardAlertasHistorialRoute =
@@ -195,13 +194,13 @@ export interface FileRoutesByFullPath {
   '/profile': typeof ProfileRoute
   '/ambiental/login': typeof AmbientalLoginRoute
   '/energia/login': typeof EnergiaLoginRoute
+  '/energia/roles': typeof EnergiaRolesRoute
   '/ambiental/dashboard/alertas': typeof AmbientalDashboardAlertasRoute
   '/ambiental/dashboard/analisis': typeof AmbientalDashboardAnalisisRouteWithChildren
   '/ambiental/dashboard/monitoreo': typeof AmbientalDashboardMonitoreoRoute
   '/ambiental/dashboard/rooms': typeof AmbientalDashboardRoomsRoute
   '/energia/dashboard/alertas': typeof EnergiaDashboardAlertasRoute
   '/energia/dashboard/alertas-historial': typeof EnergiaDashboardAlertasHistorialRoute
-  '/energia/dashboard/asistente': typeof EnergiaDashboardAsistenteRoute
   '/energia/dashboard/comparador': typeof EnergiaDashboardComparadorRoute
   '/energia/dashboard/desbalance': typeof EnergiaDashboardDesbalanceRouteWithChildren
   '/energia/dashboard/general': typeof EnergiaDashboardGeneralRoute
@@ -224,13 +223,13 @@ export interface FileRoutesByTo {
   '/profile': typeof ProfileRoute
   '/ambiental/login': typeof AmbientalLoginRoute
   '/energia/login': typeof EnergiaLoginRoute
+  '/energia/roles': typeof EnergiaRolesRoute
   '/ambiental/dashboard/alertas': typeof AmbientalDashboardAlertasRoute
   '/ambiental/dashboard/analisis': typeof AmbientalDashboardAnalisisRouteWithChildren
   '/ambiental/dashboard/monitoreo': typeof AmbientalDashboardMonitoreoRoute
   '/ambiental/dashboard/rooms': typeof AmbientalDashboardRoomsRoute
   '/energia/dashboard/alertas': typeof EnergiaDashboardAlertasRoute
   '/energia/dashboard/alertas-historial': typeof EnergiaDashboardAlertasHistorialRoute
-  '/energia/dashboard/asistente': typeof EnergiaDashboardAsistenteRoute
   '/energia/dashboard/comparador': typeof EnergiaDashboardComparadorRoute
   '/energia/dashboard/desbalance': typeof EnergiaDashboardDesbalanceRouteWithChildren
   '/energia/dashboard/general': typeof EnergiaDashboardGeneralRoute
@@ -254,13 +253,13 @@ export interface FileRoutesById {
   '/profile': typeof ProfileRoute
   '/ambiental/login': typeof AmbientalLoginRoute
   '/energia/login': typeof EnergiaLoginRoute
+  '/energia/roles': typeof EnergiaRolesRoute
   '/ambiental/dashboard/alertas': typeof AmbientalDashboardAlertasRoute
   '/ambiental/dashboard/analisis': typeof AmbientalDashboardAnalisisRouteWithChildren
   '/ambiental/dashboard/monitoreo': typeof AmbientalDashboardMonitoreoRoute
   '/ambiental/dashboard/rooms': typeof AmbientalDashboardRoomsRoute
   '/energia/dashboard/alertas': typeof EnergiaDashboardAlertasRoute
   '/energia/dashboard/alertas-historial': typeof EnergiaDashboardAlertasHistorialRoute
-  '/energia/dashboard/asistente': typeof EnergiaDashboardAsistenteRoute
   '/energia/dashboard/comparador': typeof EnergiaDashboardComparadorRoute
   '/energia/dashboard/desbalance': typeof EnergiaDashboardDesbalanceRouteWithChildren
   '/energia/dashboard/general': typeof EnergiaDashboardGeneralRoute
@@ -285,13 +284,13 @@ export interface FileRouteTypes {
     | '/profile'
     | '/ambiental/login'
     | '/energia/login'
+    | '/energia/roles'
     | '/ambiental/dashboard/alertas'
     | '/ambiental/dashboard/analisis'
     | '/ambiental/dashboard/monitoreo'
     | '/ambiental/dashboard/rooms'
     | '/energia/dashboard/alertas'
     | '/energia/dashboard/alertas-historial'
-    | '/energia/dashboard/asistente'
     | '/energia/dashboard/comparador'
     | '/energia/dashboard/desbalance'
     | '/energia/dashboard/general'
@@ -314,13 +313,13 @@ export interface FileRouteTypes {
     | '/profile'
     | '/ambiental/login'
     | '/energia/login'
+    | '/energia/roles'
     | '/ambiental/dashboard/alertas'
     | '/ambiental/dashboard/analisis'
     | '/ambiental/dashboard/monitoreo'
     | '/ambiental/dashboard/rooms'
     | '/energia/dashboard/alertas'
     | '/energia/dashboard/alertas-historial'
-    | '/energia/dashboard/asistente'
     | '/energia/dashboard/comparador'
     | '/energia/dashboard/desbalance'
     | '/energia/dashboard/general'
@@ -343,13 +342,13 @@ export interface FileRouteTypes {
     | '/profile'
     | '/ambiental/login'
     | '/energia/login'
+    | '/energia/roles'
     | '/ambiental/dashboard/alertas'
     | '/ambiental/dashboard/analisis'
     | '/ambiental/dashboard/monitoreo'
     | '/ambiental/dashboard/rooms'
     | '/energia/dashboard/alertas'
     | '/energia/dashboard/alertas-historial'
-    | '/energia/dashboard/asistente'
     | '/energia/dashboard/comparador'
     | '/energia/dashboard/desbalance'
     | '/energia/dashboard/general'
@@ -373,13 +372,13 @@ export interface RootRouteChildren {
   ProfileRoute: typeof ProfileRoute
   AmbientalLoginRoute: typeof AmbientalLoginRoute
   EnergiaLoginRoute: typeof EnergiaLoginRoute
+  EnergiaRolesRoute: typeof EnergiaRolesRoute
   AmbientalDashboardAlertasRoute: typeof AmbientalDashboardAlertasRoute
   AmbientalDashboardAnalisisRoute: typeof AmbientalDashboardAnalisisRouteWithChildren
   AmbientalDashboardMonitoreoRoute: typeof AmbientalDashboardMonitoreoRoute
   AmbientalDashboardRoomsRoute: typeof AmbientalDashboardRoomsRoute
   EnergiaDashboardAlertasRoute: typeof EnergiaDashboardAlertasRoute
   EnergiaDashboardAlertasHistorialRoute: typeof EnergiaDashboardAlertasHistorialRoute
-  EnergiaDashboardAsistenteRoute: typeof EnergiaDashboardAsistenteRoute
   EnergiaDashboardComparadorRoute: typeof EnergiaDashboardComparadorRoute
   EnergiaDashboardDesbalanceRoute: typeof EnergiaDashboardDesbalanceRouteWithChildren
   EnergiaDashboardGeneralRoute: typeof EnergiaDashboardGeneralRoute
@@ -408,6 +407,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/energia/roles': {
+      id: '/energia/roles'
+      path: '/energia/roles'
+      fullPath: '/energia/roles'
+      preLoaderRoute: typeof EnergiaRolesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/energia/login': {
@@ -478,13 +484,6 @@ declare module '@tanstack/react-router' {
       path: '/energia/dashboard/comparador'
       fullPath: '/energia/dashboard/comparador'
       preLoaderRoute: typeof EnergiaDashboardComparadorRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/energia/dashboard/asistente': {
-      id: '/energia/dashboard/asistente'
-      path: '/energia/dashboard/asistente'
-      fullPath: '/energia/dashboard/asistente'
-      preLoaderRoute: typeof EnergiaDashboardAsistenteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/energia/dashboard/alertas-historial': {
@@ -629,13 +628,13 @@ const rootRouteChildren: RootRouteChildren = {
   ProfileRoute: ProfileRoute,
   AmbientalLoginRoute: AmbientalLoginRoute,
   EnergiaLoginRoute: EnergiaLoginRoute,
+  EnergiaRolesRoute: EnergiaRolesRoute,
   AmbientalDashboardAlertasRoute: AmbientalDashboardAlertasRoute,
   AmbientalDashboardAnalisisRoute: AmbientalDashboardAnalisisRouteWithChildren,
   AmbientalDashboardMonitoreoRoute: AmbientalDashboardMonitoreoRoute,
   AmbientalDashboardRoomsRoute: AmbientalDashboardRoomsRoute,
   EnergiaDashboardAlertasRoute: EnergiaDashboardAlertasRoute,
   EnergiaDashboardAlertasHistorialRoute: EnergiaDashboardAlertasHistorialRoute,
-  EnergiaDashboardAsistenteRoute: EnergiaDashboardAsistenteRoute,
   EnergiaDashboardComparadorRoute: EnergiaDashboardComparadorRoute,
   EnergiaDashboardDesbalanceRoute: EnergiaDashboardDesbalanceRouteWithChildren,
   EnergiaDashboardGeneralRoute: EnergiaDashboardGeneralRoute,
