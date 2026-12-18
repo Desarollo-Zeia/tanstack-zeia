@@ -16,4 +16,12 @@ export default defineConfig({
       '@': path.resolve(__dirname, './src'),
     },
   },
+  server: {
+    proxy: {
+      '/api/cliente': {
+        target: 'https://api.energy.zeia.com.pe',
+        changeOrigin: true,
+      },
+    },
+  },
 })

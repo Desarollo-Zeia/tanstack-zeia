@@ -3,8 +3,8 @@ import type { BuildingLayout, FloorPlan } from '../../lib/building-layout'
 /**
  * Edificios cargados a mano (piloto). Cada carpeta trae `layout.json` (pisos y
  * tableros) y `plans/<plano>.json` (muros simplificados de un piso). Vite arma
- * un archivo aparte por cada uno: solo se descargan al abrir la vista Edificio
- * o un piso, nunca con el resto del mapa.
+ * un archivo aparte por cada uno: `layout.json` se descarga al abrir la vista
+ * Edificio o el Edificio 3D; los planos, solo en el Edificio 3D.
  *
  * Ojo: lo que va en el frontend lo puede descargar cualquiera. Para producción
  * estos datos deben venir del backend, detrás del login.

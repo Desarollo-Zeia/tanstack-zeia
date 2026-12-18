@@ -525,3 +525,25 @@
     opacity: 0.5;
   }
 }
+
+/* Asistente IA: halo que late alrededor del micrófono mientras escucha */
+@keyframes dictation-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(231, 29, 54, 0.45);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 6px rgba(231, 29, 54, 0);
+  }
+}
+
+.dictation-pulse {
+  animation: dictation-pulse 1.6s ease-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dictation-pulse {
+    animation: none;
+    box-shadow: 0 0 0 3px rgba(231, 29, 54, 0.25);
+  }
+}

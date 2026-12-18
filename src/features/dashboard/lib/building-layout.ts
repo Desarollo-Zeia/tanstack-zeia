@@ -42,8 +42,31 @@ export interface BuildingLayout {
   /** De arriba (azotea) hacia abajo (semisótano). */
   levels: BuildingLevel[]
   /** Ancho y alto de cada plano, en decímetros. */
-  plans: Record<string, { w: number; h: number }>
+  plans: Record<string, BuildingPlanSize>
   panels: BuildingPanel[]
+  /** Medidas para el Edificio 3D; lo que falte toma el valor por defecto (`building-3d/lib/building-scene.ts`). */
+  model3d?: Building3dSettings
+}
+
+export interface BuildingPlanSize {
+  w: number
+  h: number
+  /**
+   * Para apilar los pisos en el Edificio 3D: dónde cae el origen de este plano
+   * respecto al del plano de referencia, en las mismas unidades. Cada plano se
+   * recortó a su piso; sin esto, los pisos no quedan uno sobre otro.
+   */
+  offset?: [number, number]
+}
+
+/** Medidas del edificio para el Edificio 3D, en metros (salvo `metersPerUnit`). */
+export interface Building3dSettings {
+  /** Metros por unidad de los planos y de `pos` (decímetros: 0.1). */
+  metersPerUnit?: number
+  /** De piso a piso. */
+  floorHeight?: number
+  slabThickness?: number
+  wallHeight?: number
 }
 
 /** Muros simplificados de un plano: un solo `d` de SVG, en decímetros. */
