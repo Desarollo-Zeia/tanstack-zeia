@@ -20,8 +20,10 @@ import { Route as EnergiaDashboardMonitoreoRouteImport } from './routes/energia/
 import { Route as EnergiaDashboardMapaRouteImport } from './routes/energia/dashboard/mapa'
 import { Route as EnergiaDashboardHomeRouteImport } from './routes/energia/dashboard/home'
 import { Route as EnergiaDashboardGeneralRouteImport } from './routes/energia/dashboard/general'
+import { Route as EnergiaDashboardEdificio3dRouteImport } from './routes/energia/dashboard/edificio-3d'
 import { Route as EnergiaDashboardDesbalanceRouteImport } from './routes/energia/dashboard/desbalance'
 import { Route as EnergiaDashboardComparadorRouteImport } from './routes/energia/dashboard/comparador'
+import { Route as EnergiaDashboardAsistenteRouteImport } from './routes/energia/dashboard/asistente'
 import { Route as EnergiaDashboardAlertasHistorialRouteImport } from './routes/energia/dashboard/alertas-historial'
 import { Route as EnergiaDashboardAlertasRouteImport } from './routes/energia/dashboard/alertas'
 import { Route as AmbientalDashboardRoomsRouteImport } from './routes/ambiental/dashboard/rooms'
@@ -94,6 +96,12 @@ const EnergiaDashboardGeneralRoute = EnergiaDashboardGeneralRouteImport.update({
   path: '/energia/dashboard/general',
   getParentRoute: () => rootRouteImport,
 } as any)
+const EnergiaDashboardEdificio3dRoute =
+  EnergiaDashboardEdificio3dRouteImport.update({
+    id: '/energia/dashboard/edificio-3d',
+    path: '/energia/dashboard/edificio-3d',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const EnergiaDashboardDesbalanceRoute =
   EnergiaDashboardDesbalanceRouteImport.update({
     id: '/energia/dashboard/desbalance',
@@ -104,6 +112,12 @@ const EnergiaDashboardComparadorRoute =
   EnergiaDashboardComparadorRouteImport.update({
     id: '/energia/dashboard/comparador',
     path: '/energia/dashboard/comparador',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const EnergiaDashboardAsistenteRoute =
+  EnergiaDashboardAsistenteRouteImport.update({
+    id: '/energia/dashboard/asistente',
+    path: '/energia/dashboard/asistente',
     getParentRoute: () => rootRouteImport,
   } as any)
 const EnergiaDashboardAlertasHistorialRoute =
@@ -201,8 +215,10 @@ export interface FileRoutesByFullPath {
   '/ambiental/dashboard/rooms': typeof AmbientalDashboardRoomsRoute
   '/energia/dashboard/alertas': typeof EnergiaDashboardAlertasRoute
   '/energia/dashboard/alertas-historial': typeof EnergiaDashboardAlertasHistorialRoute
+  '/energia/dashboard/asistente': typeof EnergiaDashboardAsistenteRoute
   '/energia/dashboard/comparador': typeof EnergiaDashboardComparadorRoute
   '/energia/dashboard/desbalance': typeof EnergiaDashboardDesbalanceRouteWithChildren
+  '/energia/dashboard/edificio-3d': typeof EnergiaDashboardEdificio3dRoute
   '/energia/dashboard/general': typeof EnergiaDashboardGeneralRoute
   '/energia/dashboard/home': typeof EnergiaDashboardHomeRoute
   '/energia/dashboard/mapa': typeof EnergiaDashboardMapaRoute
@@ -230,8 +246,10 @@ export interface FileRoutesByTo {
   '/ambiental/dashboard/rooms': typeof AmbientalDashboardRoomsRoute
   '/energia/dashboard/alertas': typeof EnergiaDashboardAlertasRoute
   '/energia/dashboard/alertas-historial': typeof EnergiaDashboardAlertasHistorialRoute
+  '/energia/dashboard/asistente': typeof EnergiaDashboardAsistenteRoute
   '/energia/dashboard/comparador': typeof EnergiaDashboardComparadorRoute
   '/energia/dashboard/desbalance': typeof EnergiaDashboardDesbalanceRouteWithChildren
+  '/energia/dashboard/edificio-3d': typeof EnergiaDashboardEdificio3dRoute
   '/energia/dashboard/general': typeof EnergiaDashboardGeneralRoute
   '/energia/dashboard/home': typeof EnergiaDashboardHomeRoute
   '/energia/dashboard/mapa': typeof EnergiaDashboardMapaRoute
@@ -260,8 +278,10 @@ export interface FileRoutesById {
   '/ambiental/dashboard/rooms': typeof AmbientalDashboardRoomsRoute
   '/energia/dashboard/alertas': typeof EnergiaDashboardAlertasRoute
   '/energia/dashboard/alertas-historial': typeof EnergiaDashboardAlertasHistorialRoute
+  '/energia/dashboard/asistente': typeof EnergiaDashboardAsistenteRoute
   '/energia/dashboard/comparador': typeof EnergiaDashboardComparadorRoute
   '/energia/dashboard/desbalance': typeof EnergiaDashboardDesbalanceRouteWithChildren
+  '/energia/dashboard/edificio-3d': typeof EnergiaDashboardEdificio3dRoute
   '/energia/dashboard/general': typeof EnergiaDashboardGeneralRoute
   '/energia/dashboard/home': typeof EnergiaDashboardHomeRoute
   '/energia/dashboard/mapa': typeof EnergiaDashboardMapaRoute
@@ -291,8 +311,10 @@ export interface FileRouteTypes {
     | '/ambiental/dashboard/rooms'
     | '/energia/dashboard/alertas'
     | '/energia/dashboard/alertas-historial'
+    | '/energia/dashboard/asistente'
     | '/energia/dashboard/comparador'
     | '/energia/dashboard/desbalance'
+    | '/energia/dashboard/edificio-3d'
     | '/energia/dashboard/general'
     | '/energia/dashboard/home'
     | '/energia/dashboard/mapa'
@@ -320,8 +342,10 @@ export interface FileRouteTypes {
     | '/ambiental/dashboard/rooms'
     | '/energia/dashboard/alertas'
     | '/energia/dashboard/alertas-historial'
+    | '/energia/dashboard/asistente'
     | '/energia/dashboard/comparador'
     | '/energia/dashboard/desbalance'
+    | '/energia/dashboard/edificio-3d'
     | '/energia/dashboard/general'
     | '/energia/dashboard/home'
     | '/energia/dashboard/mapa'
@@ -349,8 +373,10 @@ export interface FileRouteTypes {
     | '/ambiental/dashboard/rooms'
     | '/energia/dashboard/alertas'
     | '/energia/dashboard/alertas-historial'
+    | '/energia/dashboard/asistente'
     | '/energia/dashboard/comparador'
     | '/energia/dashboard/desbalance'
+    | '/energia/dashboard/edificio-3d'
     | '/energia/dashboard/general'
     | '/energia/dashboard/home'
     | '/energia/dashboard/mapa'
@@ -379,8 +405,10 @@ export interface RootRouteChildren {
   AmbientalDashboardRoomsRoute: typeof AmbientalDashboardRoomsRoute
   EnergiaDashboardAlertasRoute: typeof EnergiaDashboardAlertasRoute
   EnergiaDashboardAlertasHistorialRoute: typeof EnergiaDashboardAlertasHistorialRoute
+  EnergiaDashboardAsistenteRoute: typeof EnergiaDashboardAsistenteRoute
   EnergiaDashboardComparadorRoute: typeof EnergiaDashboardComparadorRoute
   EnergiaDashboardDesbalanceRoute: typeof EnergiaDashboardDesbalanceRouteWithChildren
+  EnergiaDashboardEdificio3dRoute: typeof EnergiaDashboardEdificio3dRoute
   EnergiaDashboardGeneralRoute: typeof EnergiaDashboardGeneralRoute
   EnergiaDashboardHomeRoute: typeof EnergiaDashboardHomeRoute
   EnergiaDashboardMapaRoute: typeof EnergiaDashboardMapaRoute
@@ -472,6 +500,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EnergiaDashboardGeneralRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/energia/dashboard/edificio-3d': {
+      id: '/energia/dashboard/edificio-3d'
+      path: '/energia/dashboard/edificio-3d'
+      fullPath: '/energia/dashboard/edificio-3d'
+      preLoaderRoute: typeof EnergiaDashboardEdificio3dRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/energia/dashboard/desbalance': {
       id: '/energia/dashboard/desbalance'
       path: '/energia/dashboard/desbalance'
@@ -484,6 +519,13 @@ declare module '@tanstack/react-router' {
       path: '/energia/dashboard/comparador'
       fullPath: '/energia/dashboard/comparador'
       preLoaderRoute: typeof EnergiaDashboardComparadorRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/energia/dashboard/asistente': {
+      id: '/energia/dashboard/asistente'
+      path: '/energia/dashboard/asistente'
+      fullPath: '/energia/dashboard/asistente'
+      preLoaderRoute: typeof EnergiaDashboardAsistenteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/energia/dashboard/alertas-historial': {
@@ -635,8 +677,10 @@ const rootRouteChildren: RootRouteChildren = {
   AmbientalDashboardRoomsRoute: AmbientalDashboardRoomsRoute,
   EnergiaDashboardAlertasRoute: EnergiaDashboardAlertasRoute,
   EnergiaDashboardAlertasHistorialRoute: EnergiaDashboardAlertasHistorialRoute,
+  EnergiaDashboardAsistenteRoute: EnergiaDashboardAsistenteRoute,
   EnergiaDashboardComparadorRoute: EnergiaDashboardComparadorRoute,
   EnergiaDashboardDesbalanceRoute: EnergiaDashboardDesbalanceRouteWithChildren,
+  EnergiaDashboardEdificio3dRoute: EnergiaDashboardEdificio3dRoute,
   EnergiaDashboardGeneralRoute: EnergiaDashboardGeneralRoute,
   EnergiaDashboardHomeRoute: EnergiaDashboardHomeRoute,
   EnergiaDashboardMapaRoute: EnergiaDashboardMapaRoute,

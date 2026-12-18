@@ -4,8 +4,8 @@ Ubicación física de los tableros para la vista **Edificio** del Mapa de Red: e
 
 | Archivo | Qué trae |
 |---|---|
-| `<edificio>/layout.json` | Pisos (de la azotea al nivel más bajo) y tableros: su piso, su posición en el plano si hay planos de planta (decímetros desde la esquina superior izquierda), el tablero que lo alimenta y los datos del unifilar (tensión, potencia instalada, máxima demanda, montaje). |
-| `<edificio>/plans/<plano>.json` | Muros simplificados del plano de un piso (el `d` de un path SVG). La vista Edificio ya no muestra planos de planta: estos archivos no se descargan. |
+| `<edificio>/layout.json` | Pisos (de la azotea al nivel más bajo) y tableros: su piso, su posición en el plano si hay planos de planta (decímetros desde la esquina superior izquierda), el tablero que lo alimenta y los datos del unifilar (tensión, potencia instalada, máxima demanda, montaje). Para el Edificio 3D, `model3d` y el `offset` de cada plano (abajo). |
+| `<edificio>/plans/<plano>.json` | Muros simplificados del plano de un piso (el `d` de un path SVG, solo `M` y `l`). La vista Edificio del Mapa de Red no los usa; solo los descarga el módulo **Edificio 3D**, que levanta los muros y saca la losa de cada piso. |
 
 Qué sede usa qué edificio se decide en `BUILDINGS` (`lib/building-layout.ts`). Los tableros de la plataforma se cruzan con los de los planos por nombre (`normalizePanelCode`). Solo cuentan los tableros: los puntos se nombran por su carga y los planos no los dibujan.
 
@@ -31,5 +31,14 @@ Sacado del diagrama unifilar «as built» de la Multitienda Oechsle Salaverry (u
 - **Nombres distintos para el mismo tablero:** los montantes usan otros códigos que los diagramas. Van como `label`: TD-FIN = TD-TFIN, TD-CR = TD-CR1, TDF-FE = TD-FE, TDF-F = TD-F, SUB-TG-TR2 = SUBTD-TG-TR2.
 - **Huecos conocidos en los datos:** sin piso, porque ni los montantes ni su diagrama dicen dónde están: TG-E, TD-A4, TDE-A4, TD-ST4, TD-CR2, TD-UPS1, TD-UPS2, TDF-AAE, TF-UMAS1, TF-UMAS2, TF-VM, SUBTD-TG-TR2 y TDF-AA1. Por el nombre, varios dan servicio al 4.º piso, que en los montantes es estacionamiento. El circuito 9E de TGE-TR1 es TD-CR2 en su cuadro, pero el diagrama de TAB-SOT2 dice que sale de ahí. TD-SFIN sale del circuito C6 de TD-ST4 según TD-ST4, y del C4 de TD-ST2 según su propio diagrama. TD-SG3 solo figura en los montantes.
 - El DWG (AutoCAD 2013) se convirtió a JSON con `dwgread` de LibreDWG 0.15 y se revisó dibujando cada diagrama; los scripts no están en este repositorio.
+
+## Edificio 3D
+
+El módulo Edificio 3D (`src/features/building-3d/`) arma la escena con estos mismos archivos (`lib/building-scene.ts`):
+
+- **`model3d`** (en `layout.json`, todo opcional): `metersPerUnit` (unidades de los planos y de `pos`: decímetros = `0.1`), `floorHeight` (de piso a piso, m), `slabThickness` y `wallHeight` (m). Lo que falte toma el valor por defecto (0.1, 3.2, 0.2 y 2.6); Salaverry no lo trae: no tiene planos y se dibuja en esquema.
+- **`offset`** de cada plano (`plans.<plano>.offset`, en unidades del plano): cada plano se recortó a su piso, así que sus orígenes no coinciden. El `offset` dice dónde cae el origen de cada plano respecto al del plano de referencia (el semisótano). En Sanna San Borja se calcularon haciendo coincidir los muros de cada piso con los del de abajo (la traslación con más celdas de muro en común, en una grilla de 1 m y después de 0,5 m); la torre (pisos 5 a 7 y azotea) coincide en más del 90%. Si un piso queda corrido, se corrige aquí a mano.
+- **Qué se levanta**: los trazos de 30 cm o más; no los arcos de las puertas (trazos de 3 o más tramos cortos en diagonal) ni las X que marcan vacíos (dos diagonales de más de 4 m que se cruzan), que además quedan sin losa (salvo en el nivel más bajo). La losa es lo encerrado por los muros (`lib/plan-geometry.ts`).
+- Un tablero con medidor sin `pos` va en el borde de la losa de su piso, marcado como «posición aproximada». Para ubicarlo de verdad, agrega su `pos` (decímetros desde la esquina superior izquierda de su plano).
 
 **Estos archivos son públicos:** todo lo que va en el frontend se puede descargar sin iniciar sesión. Para producción, estos datos tienen que venir del backend.

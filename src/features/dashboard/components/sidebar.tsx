@@ -1,10 +1,13 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useRouterState } from '@tanstack/react-router'
-import { ChevronLeft, ChevronRight, LayoutDashboard, Network, Zap } from 'lucide-react'
+import { Box, ChevronLeft, ChevronRight, LayoutDashboard, Network, Sparkles, Zap } from 'lucide-react'
 import { useAuth } from '@/features/auth/hooks/use-auth'
 import { useResource } from '@/features/auth/hooks/use-resource'
 import { useRole } from '@/features/auth/hooks/use-role'
+import { useBuildingSedes } from '@/features/building-3d/hooks/use-building-sedes'
 import {
+  ASSISTANT_URL,
+  BUILDING_3D_URL,
   ENERGY_HOME_URL,
   GENERAL_DASHBOARD_URL,
   getResourceModuleUrls,
@@ -79,6 +82,14 @@ export function SidebarNav({ collapsed = false, className, onNavigate }: Sidebar
   // si algún día llega en los módulos, no se duplica.
   const showGeneralLink =
     hasGeneralDashboard(user) && !getResourceModuleUrls(user, resource).includes(GENERAL_DASHBOARD_URL)
+  // Asistente IA: el backend aún no envía el módulo `asistente_ia`; si llega, no se duplica.
+  const showAssistantLink =
+    resource === 'energy' && !getResourceModuleUrls(user, 'energy').includes(ASSISTANT_URL)
+  // Edificio 3D (piloto): solo si alguna sede del usuario tiene su edificio cargado. Si el backend
+  // algún día lo manda en los módulos, no se duplica.
+  const { sedes: buildingSedes } = useBuildingSedes(resource === 'energy')
+  const showBuildingLink =
+    resource === 'energy' && buildingSedes.length > 0 && !getResourceModuleUrls(user, 'energy').includes(BUILDING_3D_URL)
 
   const generalLink = showGeneralLink ? (
     <div className="mb-1">
@@ -121,6 +132,32 @@ export function SidebarNav({ collapsed = false, className, onNavigate }: Sidebar
           {generalLink}
           {mapLink}
         </>
+      )}
+      {showBuildingLink && (
+        <div className="mb-1">
+          <SidebarLink
+            href={BUILDING_3D_URL}
+            icon=""
+            iconNode={<Box className="w-5 h-5 shrink-0" />}
+            label="Edificio 3D"
+            collapsed={collapsed}
+            active={currentPath === BUILDING_3D_URL}
+            onNavigate={onNavigate}
+          />
+        </div>
+      )}
+      {showAssistantLink && (
+        <div className="mb-1">
+          <SidebarLink
+            href={ASSISTANT_URL}
+            icon=""
+            iconNode={<Sparkles className="w-5 h-5 shrink-0" />}
+            label="Asistente IA"
+            collapsed={collapsed}
+            active={currentPath === ASSISTANT_URL}
+            onNavigate={onNavigate}
+          />
+        </div>
       )}
       {modules.length === 0 && !collapsed && (
         <div className="px-3 py-4 text-center">

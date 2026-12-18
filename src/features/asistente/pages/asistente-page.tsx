@@ -1,29 +1,49 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent } from 'react'
 import { useNavigate } from '@tanstack/react-router'
-import { AlertTriangle, Bot, Loader2, RotateCcw, SendHorizontal, Sparkles } from 'lucide-react'
+import { AlertTriangle, Bot, Loader2, Mic, MicOff, RotateCcw, SendHorizontal, Sparkles } from 'lucide-react'
 import { DashboardShell } from '@/features/dashboard/components/shell'
 import { useAuth } from '@/features/auth/hooks/use-auth'
 import { cn } from '@/lib/utils'
 import { MAX_MESSAGE_LENGTH } from '../api/chat-api'
 import { useChat, type ChatError, type ChatMessage } from '../hooks/use-chat'
+import {
+  appendDictation,
+  useSpeechRecognition,
+  type SpeechUnsupportedReason,
+} from '../hooks/use-speech-recognition'
 import { ChatChartView } from '../components/chat-chart'
 import { ChatMarkdown } from '../components/chat-markdown'
 
-export function AsistentePage() {
+/**
+ * Dictado por voz: por defecto el texto queda en el input para revisarlo y enviarlo.
+ * Con `VITE_ASSISTANT_DICTATION_AUTO_SEND=true` la pregunta se envía sola con el
+ * primer resultado final.
+ */
+const DICTATION_AUTO_SEND = import.meta.env.VITE_ASSISTANT_DICTATION_AUTO_SEND === 'true'
+
+const DICTATION_UNSUPPORTED: Record<SpeechUnsupportedReason, string> = {
+  browser: 'Tu navegador no permite dictado por voz',
+  insecure: 'El dictado por voz necesita HTTPS',
+}
+
+export function AsistentePage({ dictationAutoSend = DICTATION_AUTO_SEND }: { dictationAutoSend?: boolean }) {
   const chat = useChat()
   const { logout } = useAuth()
   const navigate = useNavigate()
   const [draft, setDraft] = useState('')
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
+  const speech = useSpeechRecognition({ onFinal: dictationAutoSend ? sendDictated : undefined })
+  const { listening, stop: stopDictation, reset: resetDictation } = speech
 
   // 401 en cualquier llamada: la sesión del dashboard ya no sirve.
   const unauthorized = chat.error?.status === 401 || chat.meError?.status === 401
   useEffect(() => {
     if (!unauthorized) return
+    resetDictation()
     logout()
     void navigate({ to: '/energia/login' })
-  }, [unauthorized, logout, navigate])
+  }, [unauthorized, logout, navigate, resetDictation])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
@@ -35,24 +55,76 @@ export function AsistentePage() {
 
   const forbidden = chat.meError?.status === 403 || chat.error?.status === 403
   const rateLimited = chat.error?.status === 429
-  const tooLong = draft.length > MAX_MESSAGE_LENGTH
   const disabled = chat.loading || forbidden || rateLimited
+
+  // Lo dictado (y el parcial, mientras se habla) se agrega al final de lo escrito.
+  const dictated = appendDictation(speech.transcript, speech.interim)
+  const composed = dictated ? appendDictation(draft, dictated) : draft
+  const dictationCut = dictated !== '' && composed.length > MAX_MESSAGE_LENGTH
+  const value = dictationCut ? composed.slice(0, MAX_MESSAGE_LENGTH) : composed
+  const tooLong = value.length > MAX_MESSAGE_LENGTH
+  const micDisabled = !listening && (disabled || speech.blocked || value.length >= MAX_MESSAGE_LENGTH)
+  const dictationNotice = listening || dictationCut || speech.error !== null
+
+  // El micrófono se apaga si el texto llegó al límite o el input se deshabilita (p. ej. 403).
+  useEffect(() => {
+    if (listening && (dictationCut || disabled)) stopDictation()
+  }, [listening, dictationCut, disabled, stopDictation])
+
+  // Mientras se dicta, el final del texto queda a la vista aunque el input ya tenga scroll.
+  useEffect(() => {
+    const input = inputRef.current
+    if (listening && input) input.scrollTop = input.scrollHeight
+  }, [listening, value])
 
   function submit(text: string) {
     if (disabled || !text.trim() || text.length > MAX_MESSAGE_LENGTH) return
+    // Apaga el micrófono y descarta lo que el navegador todavía no entregó.
+    resetDictation()
     void chat.send(text)
     setDraft('')
   }
 
+  // Auto-envío: la pregunta sale con el primer texto final. Con el asistente ocupado o
+  // el texto sobre el límite, `submit` no la envía y queda en el input para revisarla.
+  function sendDictated(transcript: string) {
+    submit(appendDictation(draft, transcript))
+  }
+
+  function toggleDictation() {
+    if (listening) {
+      stopDictation()
+      // Para revisar el texto y enviarlo con Enter.
+      inputRef.current?.focus()
+      return
+    }
+    // Lo dictado antes pasa a ser texto escrito; el dictado nuevo se agrega al final.
+    setDraft(value)
+    speech.start()
+  }
+
+  function newConversation() {
+    // Lo que se ve en el input se queda; el micrófono se apaga.
+    setDraft(value)
+    resetDictation()
+    chat.reset()
+  }
+
+  function onChange(e: ChangeEvent<HTMLTextAreaElement>) {
+    setDraft(e.target.value)
+    // Al editar, lo dictado ya es texto escrito y un aviso del dictado deja de servir.
+    if (dictated || (speech.error && !speech.blocked)) resetDictation()
+  }
+
   function onSubmit(e: FormEvent) {
     e.preventDefault()
-    submit(draft)
+    submit(value)
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault()
-      submit(draft)
+      submit(value)
     }
   }
 
@@ -79,7 +151,7 @@ export function AsistentePage() {
           {!empty && (
             <button
               type="button"
-              onClick={chat.reset}
+              onClick={newConversation}
               disabled={chat.loading}
               className="btn-executive btn-executive-outline inline-flex items-center gap-2 px-3 py-2 text-sm disabled:opacity-50"
             >
@@ -110,7 +182,7 @@ export function AsistentePage() {
           <div aria-live="polite">
             {chat.loading && <Thinking />}
             {chat.error && !forbidden && chat.error.status !== 401 && (
-              <ErrorBanner error={chat.error} canRetry={chat.canRetry} onRetry={chat.retry} onReset={chat.reset} />
+              <ErrorBanner error={chat.error} canRetry={chat.canRetry} onRetry={chat.retry} onReset={newConversation} />
             )}
           </div>
           <div ref={bottomRef} />
@@ -128,35 +200,109 @@ export function AsistentePage() {
           >
             <textarea
               ref={inputRef}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
+              value={value}
+              onChange={onChange}
               onKeyDown={onKeyDown}
               disabled={disabled}
+              readOnly={listening}
               rows={1}
               placeholder={
-                rateLimited ? 'Alcanzaste el límite de preguntas por hora' : 'Escribe tu pregunta sobre el consumo…'
+                rateLimited
+                  ? 'Alcanzaste el límite de preguntas por hora'
+                  : listening
+                    ? 'Habla ahora: tu pregunta aparecerá aquí…'
+                    : 'Escribe tu pregunta sobre el consumo…'
               }
               aria-label="Pregunta al asistente"
               className="max-h-40 min-h-[2.5rem] flex-1 resize-none bg-transparent px-2 py-2 text-sm text-foreground outline-none [field-sizing:content] placeholder:text-text-muted disabled:opacity-60"
             />
+            {speech.supported && (
+              <MicButton
+                listening={listening}
+                blocked={speech.blocked}
+                disabled={micDisabled}
+                onClick={toggleDictation}
+              />
+            )}
+            {/* `p-0`: `btn-executive` trae px-6 (48 px), que en un botón de 40 px deja el ícono en 0 px. */}
             <button
               type="submit"
-              disabled={disabled || !draft.trim() || tooLong}
+              disabled={disabled || !value.trim() || tooLong}
               aria-label="Enviar"
-              className="btn-executive btn-executive-primary inline-flex h-10 w-10 items-center justify-center disabled:opacity-40"
+              className="btn-executive btn-executive-primary inline-flex h-10 w-10 shrink-0 items-center justify-center p-0 disabled:opacity-40"
             >
               {chat.loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <SendHorizontal className="h-4 w-4" />}
             </button>
           </div>
-          <div className="flex justify-between px-2 pt-1 text-[11px] text-text-muted">
-            <span>Enter para enviar · Shift+Enter para salto de línea</span>
-            <span className={cn('font-mono', tooLong && 'text-danger')}>
-              {draft.length}/{MAX_MESSAGE_LENGTH}
+          <div className="flex items-start justify-between gap-3 px-2 pt-1 text-[11px] text-text-muted">
+            <div className="min-w-0">
+              <DictationStatus listening={listening} cut={dictationCut} error={speech.error?.message ?? null} />
+              {!dictationNotice && (
+                <p>
+                  Enter para enviar · Shift+Enter para salto de línea
+                  {speech.unsupportedReason && ` · ${DICTATION_UNSUPPORTED[speech.unsupportedReason]}`}
+                </p>
+              )}
+            </div>
+            <span className={cn('shrink-0 font-mono', tooLong && 'text-danger')}>
+              {value.length}/{MAX_MESSAGE_LENGTH}
             </span>
           </div>
         </form>
       </div>
     </DashboardShell>
+  )
+}
+
+function MicButton({
+  listening,
+  blocked,
+  disabled,
+  onClick,
+}: {
+  listening: boolean
+  blocked: boolean
+  disabled: boolean
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      // Botón de alternancia: el nombre no cambia, el estado lo dice `aria-pressed`.
+      aria-label="Dictar por voz"
+      aria-pressed={listening}
+      title={blocked ? 'Micrófono bloqueado' : listening ? 'Detener' : 'Hablar'}
+      className={cn(
+        'inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-40',
+        listening
+          ? 'dictation-pulse border-danger bg-danger text-white hover:bg-danger/90'
+          : 'border-border text-text-secondary enabled:hover:border-primary enabled:hover:text-primary'
+      )}
+    >
+      {listening || blocked ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+    </button>
+  )
+}
+
+/** Siempre en el DOM (aunque vacío): así el lector de pantalla anuncia cada cambio. */
+function DictationStatus({ listening, cut, error }: { listening: boolean; cut: boolean; error: string | null }) {
+  return (
+    <p aria-live="polite">
+      {listening ? (
+        <span className="inline-flex items-center gap-1.5 font-medium text-danger">
+          <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-danger motion-safe:animate-pulse" />
+          Escuchando…
+        </span>
+      ) : cut ? (
+        <span className="text-warning">
+          El dictado llegó al límite de {MAX_MESSAGE_LENGTH} caracteres: se cortó el resto.
+        </span>
+      ) : error ? (
+        <span className="text-danger">{error}</span>
+      ) : null}
+    </p>
   )
 }
 
