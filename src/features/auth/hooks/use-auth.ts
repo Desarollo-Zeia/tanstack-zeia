@@ -24,6 +24,11 @@ function getStoredAuth(): AuthState | null {
   }
 }
 
+/** Si hay una sesión guardada. Para los guards de las rutas (`beforeLoad`), fuera de React. */
+export function hasStoredSession(): boolean {
+  return !!getStoredAuth()?.token
+}
+
 export function useAuth() {
   const [auth, setAuthState] = useState<AuthState | null>(getStoredAuth)
 

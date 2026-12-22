@@ -1,18 +1,28 @@
 import { useState } from 'react'
-import { createFileRoute, useRouter } from '@tanstack/react-router'
+import { createFileRoute, useRouter, useSearch } from '@tanstack/react-router'
 import { useMutation } from '@tanstack/react-query'
 import { Eye, EyeOff, Loader2, Activity, ArrowLeft } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { identifyEnergyUser } from '@/lib/analytics'
 import { requestToken, AuthError } from '@/features/auth/api/request-token'
 import { useAuth } from '@/features/auth/hooks/use-auth'
+import { getSafeRedirect } from '@/features/auth/lib/session-redirect'
+
+interface LoginSearch {
+  /** Pantalla que se abrió sin sesión (p. ej. «Revisar alerta» del correo): se vuelve a ella al entrar. */
+  redirect?: string
+}
 
 export const Route = createFileRoute('/energia/login')({
   component: LoginPage,
+  validateSearch: (search: Record<string, unknown>): LoginSearch => ({
+    redirect: getSafeRedirect(search.redirect),
+  }),
 })
 
 export function LoginPage() {
   const router = useRouter()
+  const { redirect: redirectTo } = useSearch({ from: '/energia/login' })
   const { setAuth } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -24,6 +34,13 @@ export function LoginPage() {
     onSuccess: (data) => {
       setAuth(data)
       identifyEnergyUser(data.user)
+
+      if (redirectTo) {
+        // Llegó desde un enlace (p. ej. el correo de alertas): vuelve a esa pantalla con sus
+        // filtros, sin pasar por la elección de perfil. `replace`: «Atrás» no vuelve al login.
+        router.navigate({ href: redirectTo, replace: true })
+        return
+      }
 
       // Primero se elige el perfil (gerencia o especialista); de ahí va a su inicio.
       router.navigate({ to: '/energia/roles' })

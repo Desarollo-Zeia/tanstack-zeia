@@ -142,6 +142,7 @@ function MyPage() {
 
 `DashboardShell` renders: Header + Sidebar + Main content area
 
+- `src/routes/energia/dashboard/route.tsx` and `src/routes/energia/water/dashboard/route.tsx` are parent routes **without a component** (they render an `<Outlet />`): they only check the session in `beforeLoad` (see Authentication Flow). The shell stays in each page.
 - The shell has a fixed height (`h-dvh`): `<main>` is the scroll container, so `sticky` elements inside a page work (the map's detail panel and compare bar rely on it).
 - `showSidebar={false}` hides the sidebar for full-width screens. The Mapa de Red and the Dashboard General use it; both render `ModulesMenu` (`src/features/dashboard/components/modules-menu.tsx`), a "Módulos" dropdown with the same links as the sidebar (`SidebarNav`), so every module stays reachable.
 
@@ -153,6 +154,7 @@ User clicks "Acceder al Sistema" on /
   → POST to https://api.energy.zeia.com.pe/api/v1/accounts/request-token/
   → on success: saves { token, user } to localStorage (key: 'zeia-auth')
   → redirects to /energia/roles (RolePicker: two cards, «Gerencia» and «Especialista»)
+    (if the login URL has ?redirect=, it goes back to that screen instead: see below)
   → choosing a role saves it to localStorage (key: 'zeia-role') and lands on:
     · Gerencia → /energia/dashboard/general if the user has it (hasGeneralDashboard);
       otherwise getDefaultLandingUrl
@@ -161,6 +163,8 @@ User clicks "Acceder al Sistema" on /
       otherwise the first module URL
   → DashboardShell renders with sidebar from user.energy_modules
 ```
+
+**Enlaces directos sin sesión (p. ej. «Revisar alerta» del correo de alertas):** las pantallas de `/energia/dashboard/*` y `/energia/water/dashboard/*` cuelgan de un `route.tsx` cuyo `beforeLoad` (`requireEnergySession` en `src/features/auth/lib/session-redirect.ts`) revisa la sesión antes de dibujar la página o pedir datos. Sin sesión lleva a `/energia/login?redirect=<la dirección con sus filtros>`; al entrar, el login vuelve a esa dirección con `replace` («Atrás» no vuelve al formulario) y sin pasar por la elección de perfil (el perfil queda sin elegir hasta el próximo login). `getSafeRedirect` solo acepta pantallas de esas dos rutas: un `redirect` a otro sitio se descarta y el login sigue a `/energia/roles`. Solo se revisa que haya un token guardado; un token que el backend rechace (401) se maneja en cada página, como antes. Análisis por Indicador (igual que el Mapa de Red y el Edificio 3D) acepta los ids con o sin comillas (`sede="67"` o `sede=67`, `asParam` en `src/lib/search-params.ts`); el resto de módulos, solo entre comillas, que es como la app escribe sus direcciones.
 
 **Perfiles de uso (roles):** no son cuentas aparte: es la misma cuenta de la empresa con dos perfiles (`Role = 'gerencia' | 'especialista'`, `src/features/auth/hooks/use-role.ts`, `lib/roles.ts`). El perfil se elige en `/energia/roles` tras cada login (dos tarjetas, `src/features/auth/components/role-picker.tsx`) y se puede cambiar en el header (`RoleSwitcher`), que lleva al inicio del perfil elegido. Un perfil no disponible para la cuenta (gerencia sin Dashboard General; especialista sin energía) aparece deshabilitado. El perfil también ordena el sidebar: especialista ve primero «Mapa de Red»; gerencia, «Dashboard general».
 

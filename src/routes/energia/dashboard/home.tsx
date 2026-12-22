@@ -12,17 +12,19 @@ import type { ReportFileFormat } from '@/features/dashboard/api/download-report'
 import { findFirstIndicatorWithData, resolveCategoryIndicators } from '@/features/dashboard/utils/indicators'
 import { formatDateISO } from '@/lib/date-utils'
 import { getElectricParameter } from '@/lib/electric-parameters'
+import { asParam } from '@/lib/search-params'
 import type { Category } from '@/features/dashboard/hooks/use-home-filters'
 
 export const Route = createFileRoute('/energia/dashboard/home')({
   component: HomeDashboardPage,
   validateSearch: (search) => {
+    // Los ids se aceptan con o sin comillas (sede="67" o sede=67): el correo de alertas enlaza aquí.
     return {
-      sede: typeof search.sede === 'string' ? search.sede : undefined,
-      panel: typeof search.panel === 'string' ? search.panel : undefined,
-      punto: typeof search.punto === 'string' ? search.punto : undefined,
+      sede: asParam(search.sede),
+      panel: asParam(search.panel),
+      punto: asParam(search.punto),
       categoria: typeof search.categoria === 'string' ? search.categoria : undefined,
-      pagina: typeof search.pagina === 'string' ? search.pagina : undefined,
+      pagina: asParam(search.pagina),
       desde: typeof search.desde === 'string' ? search.desde : undefined,
       hasta: typeof search.hasta === 'string' ? search.hasta : undefined,
     }
