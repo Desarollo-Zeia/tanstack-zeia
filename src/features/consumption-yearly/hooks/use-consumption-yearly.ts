@@ -52,6 +52,7 @@ export function useConsumptionYearly(resource: Resource, { sedeIds, probeSedeId,
         : fetchConsumptionYearly(resource, { kind: 'enterprise', enterpriseId: enterpriseId!, headquarterIds: sedeIds }),
     enabled: enabled && (single || (multi && enterpriseId != null)),
     staleTime: STALE_TIME,
+    refetchInterval: STALE_TIME,
   })
 
   return {

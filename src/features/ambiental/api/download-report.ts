@@ -1,4 +1,5 @@
-const API_BASE_URL = 'https://api.zeia.com.pe'
+import { OCUPACIONAL_API_BASE_URL } from '@/lib/api-config'
+
 const AUTH_STORAGE_KEY = 'zeia-ocupacional-auth'
 
 function getToken(): string | null {
@@ -38,7 +39,7 @@ export async function downloadRoomIndicatorReport(
     date_before: dateBefore,
   })
 
-  const url = `${API_BASE_URL}/readings/api/headquarter/${sedeId}/room/indicator/report/all-rooms?${params.toString()}`
+  const url = `${OCUPACIONAL_API_BASE_URL}/readings/api/headquarter/${sedeId}/room/indicator/report/all-rooms?${params.toString()}`
 
   const response = await fetch(url, {
     headers: {

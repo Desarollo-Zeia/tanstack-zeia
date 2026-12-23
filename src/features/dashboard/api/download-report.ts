@@ -1,6 +1,5 @@
 import { downloadExcelFile } from './alerts/shared/download'
-
-const API_BASE_URL = 'https://api.energy.zeia.com.pe'
+import { ENERGY_API_ORIGIN } from '@/lib/api-config'
 
 export type ReportFileFormat = 'csv' | 'xlsx'
 
@@ -27,7 +26,7 @@ export async function downloadReadingsReport(
     file_format: params.fileFormat,
   })
 
-  const url = `${API_BASE_URL}/api/v1/headquarter/${params.headquarterId}/electrical_panel/${params.panelId}/readings/report?${searchParams.toString()}`
+  const url = `${ENERGY_API_ORIGIN}/api/v1/headquarter/${params.headquarterId}/electrical_panel/${params.panelId}/readings/report?${searchParams.toString()}`
   const safePanelName = params.panelName.replace(/\s+/g, '_')
   const dateAfterStr = formatFilenameDate(params.dateAfter)
   const dateBeforeStr = formatFilenameDate(params.dateBefore)

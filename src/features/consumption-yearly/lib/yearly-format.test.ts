@@ -5,7 +5,9 @@ import {
   describeGap,
   describePartialReasons,
   formatAmount,
+  formatCalculatedAgo,
   formatCalculatedAt,
+  formatCalculatedAtShort,
   formatCompact,
   formatCompactAmount,
   formatConsumption,
@@ -87,6 +89,19 @@ describe('yearly-format', () => {
   it('muestra la fecha del último cálculo', () => {
     expect(formatCalculatedAt('2026-09-24T05:30:00')).toBe('24 de septiembre, 05:30')
     expect(formatCalculatedAt(null)).toBeNull()
+    expect(formatCalculatedAtShort('2026-09-24T05:30:00')).toBe('24 sep 2026, 05:30')
+    expect(formatCalculatedAtShort(null)).toBeNull()
+  })
+
+  it('dice hace cuánto se actualizaron los datos', () => {
+    const now = new Date('2026-09-24T12:35:00')
+    expect(formatCalculatedAgo('2026-09-24T05:30:00', now)).toBe('hace 7 h')
+    expect(formatCalculatedAgo('2026-09-24T12:30:00', now)).toBe('hace 5 min')
+    expect(formatCalculatedAgo('2026-09-24T12:34:40', now)).toBe('hace un momento')
+    expect(formatCalculatedAgo('2026-09-22T12:35:00', now)).toBe('hace 2 días')
+    expect(formatCalculatedAgo('2026-09-23T12:35:00', now)).toBe('hace 1 día')
+    expect(formatCalculatedAgo(null, now)).toBeNull()
+    expect(formatCalculatedAgo('no-es-fecha', now)).toBeNull()
   })
 
   it('traduce los motivos de parcialidad, sin repetir y sin mostrar códigos', () => {

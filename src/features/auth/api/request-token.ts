@@ -1,6 +1,5 @@
 import type { AuthResponse, LoginCredentials } from '../types'
-
-const API_BASE_URL = 'https://api.energy.zeia.com.pe/api/v1'
+import { ENERGY_API_BASE_URL } from '@/lib/api-config'
 
 type AuthErrorCode = 'NETWORK_ERROR' | 'SERVER_ERROR' | 'INVALID_RESPONSE' | 'VALIDATION_ERROR' | 'UNKNOWN_ERROR'
 
@@ -29,7 +28,7 @@ export async function requestToken(credentials: LoginCredentials): Promise<AuthR
   let response: Response
 
   try {
-    response = await fetch(`${API_BASE_URL}/accounts/request-token/`, {
+    response = await fetch(`${ENERGY_API_BASE_URL}/accounts/request-token/`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

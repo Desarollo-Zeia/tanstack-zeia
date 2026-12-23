@@ -1,4 +1,5 @@
-const API_BASE_URL = 'https://api.energy.zeia.com.pe/api/v1'
+import { ENERGY_API_BASE_URL } from './api-config'
+
 const AUTH_STORAGE_KEY = 'zeia-auth'
 
 function getToken(): string | null {
@@ -19,7 +20,7 @@ export async function apiFetch<T>(path: string, options?: RequestInit): Promise<
     throw new Error('No authentication token found')
   }
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  const response = await fetch(`${ENERGY_API_BASE_URL}${path}`, {
     ...options,
     headers: {
       'Content-Type': 'application/json',

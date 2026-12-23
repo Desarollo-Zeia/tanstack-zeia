@@ -1,4 +1,5 @@
 import { apiFetch } from '@/lib/api-client'
+import { ENERGY_API_BASE_URL } from '@/lib/api-config'
 import { downloadExcelFile } from './shared/download'
 import type { AlertsLatestBySubtypeResponse, AlertsHistoryResponse } from '../../types'
 import type { AlertStatus, AlertSeverity } from './voltage-fluctuation'
@@ -12,7 +13,7 @@ export type CurrentSubtype =
 export type CurrentPhase = 'A' | 'B' | 'C'
 
 const JSON_BASE_PATH = '/alerts/energy/current-monitoring'
-const EXCEL_BASE_URL = 'https://api.energy.zeia.com.pe/api/v1/alerts/energy/current-monitoring'
+const EXCEL_BASE_URL = `${ENERGY_API_BASE_URL}/alerts/energy/current-monitoring`
 const TODAY = () => new Date().toISOString().split('T')[0]
 
 export interface FetchCurrentMonitoringLatestByPhaseParams {
