@@ -1,4 +1,5 @@
 import { apiFetch } from '@/lib/api-client'
+import { ENERGY_API_BASE_URL } from '@/lib/api-config'
 import { downloadExcelFile } from './shared/download'
 import type { AlertsLatestBySubtypeResponse, AlertsHistoryResponse } from '../../types'
 
@@ -88,7 +89,7 @@ export async function downloadAlertsReport(
     measurementPointId: params.measurementPointId,
     energySubtype: params.energySubtype,
   })
-  const url = `https://api.energy.zeia.com.pe/api/v1${BASE_PATH}/latest-by-subtype/report/?${query.toString()}`
+  const url = `${ENERGY_API_BASE_URL}${BASE_PATH}/latest-by-subtype/report/?${query.toString()}`
   return downloadExcelFile(url, `alertas_${params.measurementPointId}_${TODAY()}.xlsx`)
 }
 
@@ -102,6 +103,6 @@ export async function downloadAlertsHistoryReport(
   if (params.dateBefore) searchParams.append('date_before', params.dateBefore)
   if (params.energySubtype) searchParams.append('energy_subtype', params.energySubtype)
 
-  const url = `https://api.energy.zeia.com.pe/api/v1${BASE_PATH}/report/?${searchParams.toString()}`
+  const url = `${ENERGY_API_BASE_URL}${BASE_PATH}/report/?${searchParams.toString()}`
   return downloadExcelFile(url, `historial_alertas_${params.measurementPointId}_${TODAY()}.xlsx`)
 }
