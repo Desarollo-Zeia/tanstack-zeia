@@ -194,6 +194,30 @@ describe('GeneralDashboardContent', () => {
       expect(within(hero).queryByRole('button')).not.toBeInTheDocument()
     })
 
+    it('junto al título muestra cuándo se actualizaron los datos', async () => {
+      setSession({ is_user_water_monitoring: false })
+      const updated = buildResponse({
+        headquarterIds: [200],
+        years: [
+          {
+            year: 2026,
+            months: {
+              1: { consumption: 400, amount: 200, calculatedAt: '2026-02-28T05:30:00' },
+              2: { consumption: 300, amount: 150, calculatedAt: '2026-02-28T05:30:00' },
+            },
+          },
+        ],
+      })
+      mockApi()
+      vi.spyOn(yearlyApi, 'fetchConsumptionYearly').mockResolvedValue(updated)
+      renderPage(<GeneralDashboardContent search={{ ubicacion: '4' }} onSearchChange={vi.fn()} />)
+
+      const badge = await screen.findByRole('group', { name: 'Última actualización' })
+      expect(badge).toHaveTextContent('hace')
+      expect(badge).toHaveTextContent('28 feb 2026, 05:30')
+      expect(badge).toHaveAttribute('title', expect.stringContaining('05:30'))
+    })
+
     it('las cifras van en tarjetas: consumo y monto de cada servicio, y el número de inmuebles', async () => {
       mockApi()
       renderPage(<GeneralDashboardContent search={{}} onSearchChange={vi.fn()} />)

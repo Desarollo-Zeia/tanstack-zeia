@@ -65,6 +65,7 @@ import {
   monthsLabel,
 } from '../lib/yearly-format'
 import { YearToolbar } from '../components/year-toolbar'
+import { LastUpdated } from '../components/last-updated'
 import { GeneralFilters } from '../components/general-filters'
 import { LoadingState } from '../components/year-loading'
 import { MonthBars } from '../components/month-bars'
@@ -197,6 +198,16 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
 
   const years = [...new Set(views.flatMap((v) => v.response.available_years))].sort((a, b) => a - b)
   const year = resolveYear(years, paramToNumber(search.anio))
+  const serviceUpdates = views.map((view) => ({
+    label: RESOURCE_META[view.resource].label,
+    iso: latestCalculatedAt(findYear(view.response, year)),
+  }))
+  const updatedIso =
+    serviceUpdates
+      .map((s) => s.iso)
+      .filter((iso): iso is string => iso != null)
+      .sort((a, b) => Date.parse(a) - Date.parse(b))
+      .pop() ?? null
   // El mes elegido en la gráfica; sin mes, el TOP de inmuebles muestra el año completo.
   const selectedMonth = paramToNumber(search.mes)
 
@@ -249,6 +260,7 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
     <YearToolbar
       title="Dashboard General"
       leading={<ModulesMenu />}
+      status={updatedIso ? <LastUpdated iso={updatedIso} services={serviceUpdates} /> : null}
       filters={
         enabledResources.length > 0 ? (
           <GeneralFilters
@@ -434,9 +446,7 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
       },
     ]
 
-    const updated = formatCalculatedAt(
-      lanes.map((l) => latestCalculatedAt(l.yearData)).filter((v): v is string => v != null).sort().pop() ?? null
-    )
+    const updated = formatCalculatedAt(updatedIso)
     const multiSede = selection.ids.length > 1
     const selectSede = (id: number) =>
       onSearchChange({ sede: String(id), mes: selectedMonth != null ? String(selectedMonth) : undefined })

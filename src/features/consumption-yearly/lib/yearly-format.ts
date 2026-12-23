@@ -179,6 +179,30 @@ export function formatCalculatedAt(iso: string | null): string | null {
   return `${date.getDate()} de ${monthName(date.getMonth() + 1)}, ${time}`
 }
 
+/** "24 sep 2026, 05:30" (compacta, con año; hora local). */
+export function formatCalculatedAtShort(iso: string | null): string | null {
+  if (!iso) return null
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return null
+  const time = date.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hour12: false })
+  return `${date.getDate()} ${monthName(date.getMonth() + 1, 'short')} ${date.getFullYear()}, ${time}`
+}
+
+/** Tiempo transcurrido desde el cálculo: "hace un momento", "hace 5 min", "hace 7 h", "hace 2 días". */
+export function formatCalculatedAgo(iso: string | null, now: Date = new Date()): string | null {
+  if (!iso) return null
+  const time = Date.parse(iso)
+  if (!Number.isFinite(time)) return null
+  const seconds = Math.max(0, Math.floor((now.getTime() - time) / 1000))
+  if (seconds < 60) return 'hace un momento'
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return `hace ${minutes} min`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `hace ${hours} h`
+  const days = Math.floor(hours / 24)
+  return `hace ${days} ${days === 1 ? 'día' : 'días'}`
+}
+
 // ─── Motivos de parcialidad (`partial_reasons`) ───────────────────────────────
 
 export type PartialTone = 'neutral' | 'warning'
