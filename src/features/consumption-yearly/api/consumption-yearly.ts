@@ -1,5 +1,5 @@
 import { apiFetch } from '@/lib/api-client'
-import type { ConsumptionYearlyResponse, Resource } from '../types'
+import type { ConsumptionYearlyResponse, Resource, YearType } from '../types'
 
 /**
  * A quién se le pide el histórico:
@@ -13,6 +13,8 @@ export type ConsumptionYearlyScope =
 export interface ConsumptionYearlyOptions {
   /** Filtra a un año. Sin él llegan todos los años disponibles. */
   year?: number
+  /** `fiscal` = Año Toronto (nov–oct, por año de cierre). Sin él, año calendario. */
+  yearType?: YearType
 }
 
 function assertPositiveId(value: number, label: string) {
@@ -48,6 +50,10 @@ export function buildConsumptionYearlyPath(
       throw new Error('year debe tener cuatro dígitos (YYYY)')
     }
     params.set('year', String(options.year))
+  }
+
+  if (options.yearType === 'fiscal') {
+    params.set('year_type', 'fiscal')
   }
 
   const query = params.toString()

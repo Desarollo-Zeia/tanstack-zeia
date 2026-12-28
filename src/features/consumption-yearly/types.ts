@@ -3,6 +3,8 @@ import type { HeadquarterDepartment } from '@/features/dashboard/types'
 
 export type { Resource }
 
+export type YearType = 'calendar' | 'fiscal'
+
 // ─── Respuesta de GET .../{energy|water}/consumption-yearly/ ─────────────────
 // Ver CONSUMPTION_YEARLY_API.md (sección 12.1) y api/README.md.
 // Regla del backend: un dato que falta llega en null, nunca en 0.
@@ -30,6 +32,10 @@ export interface ConsumptionYearlyPeriod {
 export interface ConsumptionYearlyMonthBase {
   /** 1 a 12. El mes de un ciclo es el de su fecha de fin. */
   month: number
+  /** Posición en el año fiscal (1 = noviembre … 12 = octubre). Solo en modo fiscal. */
+  fiscal_month?: number
+  /** Año calendario real del mes en modo fiscal (nov–dic son del año anterior al de cierre). */
+  calendar_year?: number
   has_cycle: boolean
   /** true solo si todos los ciclos del mes tienen consumo y monto. */
   has_totals: boolean
@@ -66,6 +72,9 @@ export type ConsumptionYearlyMonth = EnergyConsumptionYearlyMonth | WaterConsump
 
 export interface ConsumptionYearlyYear<M extends ConsumptionYearlyMonthBase = ConsumptionYearlyMonth> {
   year: number
+  /** Rango nominal del año fiscal (solo en modo fiscal). */
+  period_start?: string | null
+  period_end?: string | null
   consumption: number | null
   total_amount: number | null
   currency: string | null
@@ -83,6 +92,8 @@ export interface ConsumptionYearlyResponse<M extends ConsumptionYearlyMonthBase 
   headquarter_ids: number[]
   /** 'kWh' en energía, 'm³' en agua. */
   unit: string
+  /** Tipo de año pedido al backend. Sin el campo = año calendario. */
+  year_type?: YearType
   /** Todos los años con ciclos de la selección, en orden ascendente (aunque se filtre por `year`). */
   available_years: number[]
   results: ConsumptionYearlyYear<M>[]

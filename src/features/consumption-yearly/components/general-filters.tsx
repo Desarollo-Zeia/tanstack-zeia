@@ -4,6 +4,7 @@ import { ZeiaSelect } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
 import type { YearlySede } from '../types'
 import type { LocationOption } from '../lib/yearly-sedes'
+import { yearLabel, type CalendarConfig } from '../lib/year-compare'
 
 /** Valor de «todas» en los selectores (la URL no lleva parámetro). */
 const ALL = 'todas'
@@ -25,6 +26,8 @@ interface GeneralFiltersProps {
   years: number[]
   year: number | null
   yearLoading: boolean
+  /** Calendario activo: cambia cómo se rotula el año («2026» o «2025/26»). */
+  calendar: CalendarConfig
   onUbicacionChange: (value: string | undefined) => void
   onSedeChange: (id: number | null) => void
   onYearChange: (year: number) => void
@@ -48,8 +51,7 @@ function FieldSkeleton({ className }: { className: string }) {
 
 /**
  * Filtros de la página, arriba a la derecha como en los demás módulos: ubicación,
- * inmueble y año. Todo va en la URL (`ubicacion`, `sede`, `anio`); el calendario es
- * el año calendario (enero a diciembre).
+ * inmueble y año. Todo va en la URL (`ubicacion`, `sede`, `anio`).
  */
 export function GeneralFilters({
   isLoading,
@@ -61,6 +63,7 @@ export function GeneralFilters({
   years,
   year,
   yearLoading,
+  calendar,
   onUbicacionChange,
   onSedeChange,
   onYearChange,
@@ -70,7 +73,7 @@ export function GeneralFilters({
     { value: ALL, label: 'Todos los inmuebles' },
     ...[...sedes].sort((a, b) => a.name.localeCompare(b.name, 'es')).map((s) => ({ value: String(s.id), label: s.name })),
   ]
-  const yearOptions = [...years].sort((a, b) => b - a).map((y) => ({ value: String(y), label: String(y) }))
+  const yearOptions = [...years].sort((a, b) => b - a).map((y) => ({ value: String(y), label: yearLabel(y, calendar) }))
 
   return (
     <div className="flex flex-wrap items-end gap-3">

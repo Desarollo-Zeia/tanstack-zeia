@@ -194,9 +194,12 @@ export function cycleRows(input: {
   metric: YearlyMetric
   currency: string | null
   unit: string
+  /** Orden cronológico de los meses (Año Perú: 1–12; Año Toronto: 11–10). */
+  monthsOrder?: number[]
 }): CycleRow[] {
-  const { yearData, prevYearData, metric, currency, unit } = input
+  const { yearData, prevYearData, metric, currency, unit, monthsOrder } = input
   if (!yearData) return []
+  const order = monthsOrder ?? Array.from({ length: 12 }, (_, i) => i + 1)
   const valueOf = (m: ConsumptionYearlyMonth | undefined): { value: number | null; currency: string | null } => {
     if (!m?.has_cycle) return { value: null, currency: null }
     if (metric === 'consumo') return { value: m.consumption, currency: null }
@@ -209,9 +212,9 @@ export function cycleRows(input: {
   const comparable = (a: { value: number | null; currency: string | null }, b: { value: number | null; currency: string | null }) =>
     a.value != null && b.value != null && a.currency === b.currency
 
-  // El ciclo anterior a enero es el último del año pasado.
+  // El ciclo anterior al primer mes es el último del año pasado.
   let previous: { value: number | null; currency: string | null } = { value: null, currency: null }
-  for (let m = 12; m >= 1; m--) {
+  for (const m of [...order].reverse()) {
     const month = monthOf(prevYearData, m)
     if (month?.has_cycle) {
       previous = valueOf(month)
@@ -220,7 +223,7 @@ export function cycleRows(input: {
   }
 
   const rows: CycleRow[] = []
-  for (let m = 1; m <= 12; m++) {
+  for (const m of order) {
     const data = monthOf(yearData, m)
     if (!data?.has_cycle) continue
     const current = valueOf(data)

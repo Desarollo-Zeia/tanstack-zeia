@@ -5,6 +5,7 @@ import { DashboardShell } from '@/features/dashboard/components/shell'
 import { ModulesMenu } from '@/features/dashboard/components/modules-menu'
 import { ToolbarSegmented } from '@/features/dashboard/components/network-map-ui'
 import { useResource } from '@/features/auth/hooks/use-resource'
+import { useAuth } from '@/features/auth/hooks/use-auth'
 import { ENERGY_HOME_URL } from '@/features/auth/lib/modules'
 import { ALL_SEDES_PARAM } from '@/features/dashboard/lib/network-company'
 import { usePersistFilterSelection } from '@/hooks/use-persist-filter-selection'
@@ -18,16 +19,18 @@ import { detectFindings, type Finding } from '../lib/findings'
 import { MAX_COMPARE_YEARS, paramToNumber, parseYearList, type GeneralSearch } from '../lib/yearly-search'
 import {
   availableYears,
+  describeCalendarGap,
   monthOrder,
-  CALENDAR_YEAR,
   resolveCompareYears,
   sedeVariations,
   unitPrice,
   yearLabel,
   yearLine,
+  type CalendarKind,
   type CompareMeasure,
   type YearLinePoint,
 } from '../lib/year-compare'
+import { canUseTorontoCalendar, resolveGeneralCalendar } from '../lib/calendar-access'
 import {
   amountIn,
   amountsOf,
@@ -62,10 +65,11 @@ import {
   formatPeriod,
   formatRate,
   monthName,
-  monthsLabel,
+  monthsLabelInOrder,
 } from '../lib/yearly-format'
 import { YearToolbar } from '../components/year-toolbar'
 import { LastUpdated } from '../components/last-updated'
+import { CalendarTypeSwitch } from '../components/calendar-type-switch'
 import { GeneralFilters } from '../components/general-filters'
 import { LoadingState } from '../components/year-loading'
 import { MonthBars } from '../components/month-bars'
@@ -144,6 +148,11 @@ function monthsSummary(months: RankedMonth[], shareLabel: string): string | null
 export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashboardProps) {
   // El recurso del header (Energía / Agua) es el servicio que muestran primero las tarjetas con «Luz | Agua».
   const { resource: headerResource, enabledResources } = useResource()
+  const { user } = useAuth()
+  const canFiscal = canUseTorontoCalendar(user)
+  const calendar = resolveGeneralCalendar(user, search.calendario)
+  const yearType = calendar.kind === 'fiscal' ? 'fiscal' : 'calendar'
+  const order = monthOrder(calendar)
   const hasEnergy = enabledResources.includes('energy')
   const hasWater = enabledResources.includes('water')
   // Con un solo servicio los textos no hablan del otro ("Cargando histórico de luz...", no "de luz y agua").
@@ -176,11 +185,13 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
     sedeIds: energyIds,
     probeSedeId: energySedes[0]?.id ?? null,
     enabled: hasEnergy && energySedesQuery.isSuccess,
+    yearType,
   })
   const water = useConsumptionYearly('water', {
     sedeIds: waterIds,
     probeSedeId: waterSedes[0]?.id ?? null,
     enabled: hasWater && waterSedesQuery.isSuccess,
+    yearType,
   })
 
   const energyView = useMemo<ResourceView | null>(
@@ -232,9 +243,14 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
     month: (value: number) => onSearchChange({ mes: value === selectedMonth ? undefined : String(value) }),
     measure: (value: CompareMeasure) => onSearchChange({ medida: value === 'consumo' ? undefined : value }),
     compareYears: (values: number[]) => onSearchChange({ anios: values.join(',') }),
+    calendar: (kind: CalendarKind) =>
+      onSearchChange({
+        calendario: kind === 'fiscal' ? 'toronto' : undefined,
+        anio: undefined,
+        mes: undefined,
+        anios: undefined,
+      }),
   }
-  // Calendario de la comparación entre años: enero a diciembre (el Año Toronto está en pausa).
-  const calendar = CALENDAR_YEAR
 
   // Del resumen al detalle, con lo mismo que se ve aquí: la sede a la vista o, si son
   // varias, todas las sedes juntas en el Mapa de Red.
@@ -273,6 +289,7 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
             years={years}
             year={year}
             yearLoading={queries.some((q) => q.isLoading)}
+            calendar={calendar}
             onUbicacionChange={set.ubicacion}
             onSedeChange={set.sede}
             onYearChange={set.year}
@@ -308,6 +325,8 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
   } else if (year == null) {
     body = <StateCard icon={CalendarRange} text="Todavía no hay ciclos de facturación para esta selección." />
   } else {
+    const yearText = yearLabel(year, calendar)
+    const prevYearText = yearLabel(year - 1, calendar)
     const lanes = views.map((view) => {
       const meta = RESOURCE_META[view.resource]
       const yearData = findYear(view.response, year)
@@ -359,11 +378,11 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
     // Montos en otra moneda: no se suman al total; van aparte, con sus meses («+ S/1,764 (mar–oct)»).
     const excluded = lanes.flatMap((l) =>
       otherCurrencyAmounts(l.yearData, commonCurrency).map(
-        (o) => `+ ${formatAmount(o.amount, o.currency)}${both ? ` de ${l.meta.label.toLowerCase()}` : ''} (${monthsLabel(o.months)})`
+        (o) => `+ ${formatAmount(o.amount, o.currency)}${both ? ` de ${l.meta.label.toLowerCase()}` : ''} (${monthsLabelInOrder(o.months, order)})`
       )
     )
-    const versus = (months: number[]) => `vs ${monthsLabel(months)} ${year - 1}`
-    const noPrevious = `Sin datos de ${year - 1} para comparar`
+    const versus = (months: number[]) => `vs ${monthsLabelInOrder(months, order)} ${prevYearText}`
+    const noPrevious = `Sin datos de ${prevYearText} para comparar`
     // Promedio sin los meses con un ciclo vigente (van a medias), y solo con 3 meses
     // cerrados o más: con uno o dos, el «promedio» es casi el mismo mes.
     const closedSpend = spend.map((value, i) => (lanes.some((l) => isCurrentCycle(monthOf(l.yearData, i + 1))) ? null : value))
@@ -383,9 +402,9 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
     const hero = (
       <GeneralHero
         scope={heroScope}
-        year={year}
+        year={yearText}
         totalLabel="Gasto total"
-        sentence={`Lo que ${onlySede ? 'gastó' : 'gastaron'} ${subject} en ${year}${both ? ', luz y agua' : ''}`}
+        sentence={`Lo que ${onlySede ? 'gastó' : 'gastaron'} ${subject} en ${yearText}${both ? ', luz y agua' : ''}`}
         total={amountParts(spendTotal, commonCurrency)}
         totalContext={
           <>
@@ -395,7 +414,7 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
                 <span className="font-mono">{excluded.join(' · ')}</span> en otra moneda: no se suma al total
               </span>
             )}
-            {!commonCurrency && <span className="block">Sin montos facturados en {year}</span>}
+            {!commonCurrency && <span className="block">Sin montos facturados en {yearText}</span>}
           </>
         }
         change={spendCmp.months.length > 0 ? { pct: spendCmp.pct, label: versus(spendCmp.months) } : null}
@@ -433,7 +452,7 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
           color: l.meta.color,
           value: amountParts(l.amountTotal, commonCurrency),
           change: changeOf(l.amountChange),
-          note: l.amountTotal == null ? `Sin montos facturados en ${year}` : noPrevious,
+          note: l.amountTotal == null ? `Sin montos facturados en ${yearText}` : noPrevious,
         })
       ),
       {
@@ -463,7 +482,7 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
       metric === 'monto'
         ? lanes.flatMap((l) => {
             const months = monthsInOtherCurrency(l.yearData, commonCurrency)
-            return months.length > 0 ? [`${l.meta.label}: ${monthsLabel(months)} con monto en otra moneda`] : []
+            return months.length > 0 ? [`${l.meta.label}: ${monthsLabelInOrder(months, order)} con monto en otra moneda`] : []
           })
         : []
     const missingLabel = (month: ConsumptionYearlyMonthBase | undefined) => {
@@ -486,16 +505,17 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
       const formatOther = (v: number) => (metric === 'monto' ? formatConsumption(v, l.unit) : formatAmount(v, commonCurrency))
       return {
         lane: l,
-        values: l.current,
-        data: l.current.map((value, i) => {
-          const month = monthOf(l.yearData, i + 1)
-          const otherValue = other[i]
+        values: order.map((month) => l.current[month - 1]),
+        data: order.map((month) => {
+          const index = month - 1
+          const monthData = monthOf(l.yearData, month)
+          const otherValue = other[index]
           return {
-            value,
-            previous: l.previous[i],
-            inProgress: isCurrentCycle(month),
-            hasCycle: !!month?.has_cycle,
-            missingLabel: missingLabel(month),
+            value: l.current[index],
+            previous: l.previous[index],
+            inProgress: isCurrentCycle(monthData),
+            hasCycle: !!monthData?.has_cycle,
+            missingLabel: missingLabel(monthData),
             detail: otherValue != null && commonCurrency ? formatOther(otherValue) : null,
           }
         }),
@@ -555,14 +575,17 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
                   )}
                 </p>
                 <MonthBars
-                  label={`${lane.meta.label}: meses de ${year}`}
+                  label={`${lane.meta.label}: meses de ${yearText}`}
                   data={row.data}
                   year={year}
+                  months={order}
+                  calendar={calendar}
+                  gapLabel={calendar.kind === 'fiscal' ? (months) => describeCalendarGap(months, year, calendar) : undefined}
                   color={lane.meta.color}
                   formatLabel={row.formatLabel}
                   formatFull={row.formatFull}
                   selectedMonth={selectedMonth}
-                  peakMonth={peakMonth(row.values)}
+                  peakMonth={peakMonth(row.values, 3, order)}
                   onSelect={set.month}
                   height={both ? 160 : 220}
                   showGapLabels={!sameGapsAsAbove}
@@ -577,7 +600,7 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
           legend={[
             ...lanes.map((l) => ({ kind: 'bar' as const, label: l.meta.label, color: l.meta.color })),
             ...(chartRows.some((r) => r.average) ? [{ kind: 'average' as const, label: 'Promedio mensual' }] : []),
-            ...(hasPrevious ? [{ kind: 'previous' as const, label: `${year - 1}, mismo mes` }] : []),
+            ...(hasPrevious ? [{ kind: 'previous' as const, label: `${prevYearText}, mismo mes` }] : []),
           ]}
           notes={[
             ...(chartRows.some((r) => r.average) ? ['Barras más claras: bajo el promedio'] : []),
@@ -591,7 +614,7 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
 
     // ─── TOP: los inmuebles que más gastan (con un inmueble, sus meses) ─────────
     const metricWord = metric === 'monto' ? 'gasto' : 'consumo'
-    const periodLabel = selectedMonth != null ? `${monthName(selectedMonth, 'title')} ${year}` : String(year)
+    const periodLabel = selectedMonth != null ? `${monthName(selectedMonth, 'title')} ${yearText}` : yearText
     const shareLabel =
       metric === 'monto' && excluded.length > 0 && commonCurrency ? `del total en ${currencySymbol(commonCurrency).trim()}` : 'del año'
     const topServices = lanes.map((l) => {
@@ -643,12 +666,12 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
       return {
         ...base,
         rows,
-        title: `TOP${rows.length > 0 ? ` ${Math.min(TOP_LIMIT, rows.length)}` : ''} · Meses con mayor ${metricWord} · ${year}`,
+        title: `TOP${rows.length > 0 ? ` ${Math.min(TOP_LIMIT, rows.length)}` : ''} · Meses con mayor ${metricWord} · ${yearText}`,
         // Con varios inmuebles a la vista pero este servicio solo en uno, se dice cuál.
         description: [multiSede && sedeName ? `Solo ${sedeName} tiene ${l.meta.label.toLowerCase()}` : null, summary].filter(Boolean).join(' · ') || null,
         onSelect: (key: string) => set.month(Number(key)),
         moreLabel: (n: number) => `Ver los ${n} meses`,
-        emptyText: `Sin ciclos de ${l.meta.label.toLowerCase()} en ${year}.`,
+        emptyText: `Sin ciclos de ${l.meta.label.toLowerCase()} en ${yearText}.`,
         listLabel: `${l.meta.label}: meses con mayor ${metricWord}`,
         hint: 'Clic en un mes para marcarlo en la gráfica',
       }
@@ -687,8 +710,15 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
       color: l.meta.color,
       unit: l.unit,
       updated: formatCalculatedAt(latestCalculatedAt(l.yearData)),
-      // De enero a diciembre, como en el diseño.
-      rows: cycleRows({ yearData: l.yearData, prevYearData: l.prevYearData, metric, currency: commonCurrency, unit: l.unit })
+      // En el orden del calendario activo (Año Perú: ene–dic; Año Toronto: nov–oct).
+      rows: cycleRows({
+        yearData: l.yearData,
+        prevYearData: l.prevYearData,
+        metric,
+        currency: commonCurrency,
+        unit: l.unit,
+        monthsOrder: order,
+      })
         .reverse()
         .map(
           (row): DistributionRow => ({
@@ -704,18 +734,19 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
     }))
 
     const distributionCard = (
-      <ServiceSection services={distributionServices} preferred={headerResource} title={() => `Distribución de consumo en el año ${year}`}>
+      <ServiceSection services={distributionServices} preferred={headerResource} title={() => `Distribución de consumo en el año ${yearText}`}>
         {(s) => (
           <DistributionTable
-            caption={`${s.label}: distribución de ${year}`}
+            caption={`${s.label}: distribución de ${yearText}`}
             unit={s.unit}
             currency={commonCurrency ? currencySymbol(commonCurrency).trim() : null}
             year={year}
+            prevYearLabel={prevYearText}
             changeOf={metric === 'monto' ? 'del monto' : 'del consumo'}
             rows={s.rows}
             selectedMonth={selectedMonth}
             onSelectMonth={set.month}
-            emptyText={`Sin ciclos de ${s.label.toLowerCase()} en ${year}.`}
+            emptyText={`Sin ciclos de ${s.label.toLowerCase()} en ${yearText}.`}
             footer={
               <>
                 {s.updated && <p>Actualizado: {s.updated}</p>}
@@ -733,7 +764,16 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
       label: l.meta.label,
       icon: l.icon,
       color: l.meta.color,
-      findings: detectFindings({ series: l.series, sedeIds: l.sedeIds, names: sedeNames, year, currency: commonCurrency, unit: l.unit }),
+      findings: detectFindings({
+        series: l.series,
+        sedeIds: l.sedeIds,
+        names: sedeNames,
+        year,
+        currency: commonCurrency,
+        unit: l.unit,
+        monthsOrder: order,
+        prevYearLabel: prevYearText,
+      }),
     }))
     const findingTarget = (finding: Finding): FindingTarget | null => {
       if (multiSede) return { title: `Ver solo ${finding.sedeName}`, onSelect: () => selectSede(finding.sedeId) }
@@ -748,7 +788,7 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
         title={() => (
           <span className="inline-flex flex-wrap items-center gap-2">
             <ScanSearch className="h-4 w-4 text-primary" aria-hidden="true" />
-            Hallazgos detectados del {year}
+            Hallazgos detectados del {yearText}
             <span
               title="Próximamente: estos hallazgos se automatizarán con IA"
               className="cursor-help whitespace-nowrap rounded-full bg-warning/10 px-2 py-0.5 text-[10px] font-semibold text-warning"
@@ -761,7 +801,7 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
       >
         {(s) => (
           <FindingsTable
-            caption={`Hallazgos de ${s.label.toLowerCase()} ${year}`}
+            caption={`Hallazgos de ${s.label.toLowerCase()} ${yearText}`}
             rows={s.findings.map((finding) => ({ key: finding.key, finding, service: s, target: findingTarget(finding) }))}
             emptyText="Todavía no hay meses completos para comparar."
           />
@@ -771,7 +811,6 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
 
     // ─── Comparación entre años: una línea por año, en consumo, monto o monto por unidad ───
     const requestedMeasure: CompareMeasure = search.medida && commonCurrency ? search.medida : 'consumo'
-    const order = monthOrder(calendar)
     const requestedYears = parseYearList(search.anios)
     const symbol = commonCurrency ? currencySymbol(commonCurrency).trim() : null
     const compareServices = lanes.map((l) => {
@@ -896,6 +935,7 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
           month: selectedMonth,
           cal: calendar,
           currency: commonCurrency,
+          fiscalSeries: yearType === 'fiscal',
         })
         return {
           key: l.resource,
@@ -916,7 +956,7 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
           ),
         }
       })
-    const pairLabel = `${yearLabel(year - 1, calendar)}/${yearLabel(year, calendar)}`
+    const pairLabel = calendar.kind === 'fiscal' ? `${prevYearText} y ${yearText}` : `${prevYearText}/${yearText}`
     const variationPeriod = selectedMonth != null ? `${monthName(selectedMonth, 'title')}` : 'meses con dato en los dos años'
     const variationCard =
       variationServices.length > 0 ? (
@@ -950,7 +990,7 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
                 onSelect={(key) => selectSede(Number(key))}
                 limit={VARIATION_LIMIT}
                 moreLabel={(n) => `Ver los ${n} inmuebles`}
-                emptyText={`Ningún inmueble tiene consumo de ${s.label.toLowerCase()} ${selectedMonth != null ? `en ${monthName(selectedMonth)} ` : ''}en ${yearLabel(year - 1, calendar)} y ${yearLabel(year, calendar)} para comparar.`}
+                emptyText={`Ningún inmueble tiene consumo de ${s.label.toLowerCase()} ${selectedMonth != null ? `en ${monthName(selectedMonth)} ` : ''}en ${prevYearText} y ${yearText} para comparar.`}
               />
               {s.rows.length > 0 && (
                 <p className="mt-2 inline-flex items-center gap-1.5 px-2 text-[11px] text-text-muted">
@@ -973,6 +1013,7 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
         )}
         {hero}
         <YearKpis items={kpiItems} />
+        {canFiscal && <CalendarTypeSwitch value={calendar.kind} onChange={set.calendar} />}
         {/*
           Como en el diseño: la gráfica y la distribución a la izquierda, el TOP y los
           hallazgos a la derecha. Cada columna se apila sola (las tarjetas no tienen el

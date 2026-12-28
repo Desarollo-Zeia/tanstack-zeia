@@ -1,6 +1,6 @@
 import type { ConsumptionYearlyMonthBase, ConsumptionYearlyResponse } from '../types'
 import { amountIn, findYear, isCurrentCycle, monthOf, type SedeSeries } from './yearly-data'
-import { monthName } from './yearly-format'
+import { monthName, monthsLabel } from './yearly-format'
 
 /**
  * Comparación entre años: la gráfica «Consumo al año» (una línea por año) y el TOP
@@ -9,7 +9,7 @@ import { monthName } from './yearly-format'
  * Tipo de calendario:
  * - `calendario` (Año Perú): enero a diciembre.
  * - `fiscal` (Año Toronto): 12 meses desde `startMonth`. El año fiscal lleva el
- *   número del año en que termina: con inicio en abril, el 2026 va de abr 2025 a mar 2026.
+ *   número del año en que termina: con inicio en noviembre, el 2026 va de nov 2025 a oct 2026.
  * Cada mes sigue siendo el mes de fin de sus ciclos (regla del backend); el calendario
  * solo cambia a qué año pertenece cada mes.
  */
@@ -22,8 +22,8 @@ export interface CalendarConfig {
   startMonth: number
 }
 
-/** Inicio del Año Toronto mientras no se elija otro. */
-export const DEFAULT_FISCAL_START = 4
+/** Inicio del Año Toronto (Ciclo fiscal Casa Matriz): noviembre, como el backend. */
+export const DEFAULT_FISCAL_START = 11
 
 export const CALENDAR_YEAR: CalendarConfig = { kind: 'calendario', startMonth: 1 }
 
@@ -58,12 +58,18 @@ export function yearRange(year: number, cal: CalendarConfig): string {
 }
 
 function monthIn(response: ConsumptionYearlyResponse, year: number, month: number, cal: CalendarConfig) {
+  if (response.year_type === 'fiscal') return monthOf(findYear(response, year), month)
   return monthOf(findYear(response, calendarYearOf(year, month, cal)), month)
 }
 
 /** Años del calendario con algún ciclo, de menor a mayor. */
 export function availableYears(response: ConsumptionYearlyResponse | null | undefined, cal: CalendarConfig): number[] {
   if (!response) return []
+  if (response.year_type === 'fiscal') {
+    return [...response.available_years]
+      .filter((y) => monthOrder(cal).some((m) => monthIn(response, y, m, cal)?.has_cycle))
+      .sort((a, b) => a - b)
+  }
   const candidates = new Set<number>()
   for (const y of response.available_years) {
     candidates.add(y)
@@ -72,6 +78,22 @@ export function availableYears(response: ConsumptionYearlyResponse | null | unde
   return [...candidates]
     .filter((y) => monthOrder(cal).some((m) => monthIn(response, y, m, cal)?.has_cycle))
     .sort((a, b) => a - b)
+}
+
+/** Rótulo de un tramo de meses sin datos en el orden del calendario (Año Perú o Año Toronto). */
+export function describeCalendarGap(
+  months: number[],
+  year: number,
+  cal: CalendarConfig,
+  today: Date = new Date()
+): { long: string; short: string } {
+  const label = monthsLabel(months)
+  const first = months[0]
+  const firstYear = calendarYearOf(year, first, cal)
+  const future = firstYear > today.getFullYear() || (firstYear === today.getFullYear() && first > today.getMonth() + 1)
+  return future
+    ? { long: `Meses por venir · ${label}`, short: `Por venir · ${label}` }
+    : { long: `Sin ciclo de facturación · ${label}`, short: `Sin ciclo · ${label}` }
 }
 
 /**
@@ -121,7 +143,14 @@ export function yearLine(
     const data = monthIn(response, year, month, cal)
     const { consumption, amount } = measureOf(data, currency)
     const value = measure === 'consumo' ? consumption : measure === 'monto' ? amount : unitPrice(amount, consumption)
-    return { month, calendarYear: calendarYearOf(year, month, cal), value, consumption, amount, inProgress: isCurrentCycle(data) }
+    return {
+      month,
+      calendarYear: data?.calendar_year ?? calendarYearOf(year, month, cal),
+      value,
+      consumption,
+      amount,
+      inProgress: isCurrentCycle(data),
+    }
   })
 }
 
@@ -155,9 +184,12 @@ export function sedeVariations(input: {
   month: number | null
   cal: CalendarConfig
   currency: string | null
+  /** La serie ya viene agrupada por el año del calendario (respuesta `year_type: fiscal` del backend). */
+  fiscalSeries?: boolean
 }): SedeVariationRow[] {
-  const { series, sedeIds, names, year, month, cal, currency } = input
+  const { series, sedeIds, names, year, month, cal, currency, fiscalSeries = false } = input
   const months = month != null ? [month] : monthOrder(cal)
+  const yearOf = (base: number, m: number) => (fiscalSeries ? base : calendarYearOf(base, m, cal))
   const rows: SedeVariationRow[] = []
 
   for (const id of sedeIds) {
@@ -170,8 +202,8 @@ export function sedeVariations(input: {
     let amountPrevious = 0
     let amountsComplete = currency != null
     for (const m of months) {
-      const cur = years.get(calendarYearOf(year, m, cal))?.[m - 1]
-      const prev = years.get(calendarYearOf(year - 1, m, cal))?.[m - 1]
+      const cur = years.get(yearOf(year, m))?.[m - 1]
+      const prev = years.get(yearOf(year - 1, m))?.[m - 1]
       if (!cur || !prev || cur.isCurrent || prev.isCurrent) continue
       if (cur.consumption == null || prev.consumption == null) continue
       compared.push(m)

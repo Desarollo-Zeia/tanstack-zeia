@@ -187,8 +187,8 @@ export function percentChange(current: number | null | undefined, previous: numb
 }
 
 /** Mes más alto del año, solo si hay al menos `minMonths` meses con dato (con dos meses no dice nada). */
-export function peakMonth(values: Array<number | null>, minMonths = 3): number | null {
-  const withData = values.flatMap((v, i) => (v != null ? [{ month: i + 1, value: v }] : []))
+export function peakMonth(values: Array<number | null>, minMonths = 3, monthsOrder?: number[]): number | null {
+  const withData = values.flatMap((v, i) => (v != null ? [{ month: monthsOrder?.[i] ?? i + 1, value: v }] : []))
   if (withData.length < minMonths) return null
   const top = withData.reduce((best, item) => (item.value > best.value ? item : best))
   return top.value > 0 ? top.month : null

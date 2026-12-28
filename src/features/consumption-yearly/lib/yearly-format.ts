@@ -41,6 +41,19 @@ export function monthsLabel(months: number[]): string {
   return contiguous ? `${monthName(first, 'short')}–${monthName(last, 'short')}` : `${sorted.length} meses`
 }
 
+/** Como `monthsLabel`, pero en el orden del calendario (Año Toronto: nov–oct). */
+export function monthsLabelInOrder(months: number[], order: number[]): string {
+  const present = order.filter((m) => months.includes(m))
+  if (present.length === 0) return ''
+  if (present.length === 1) return monthName(present[0], 'short')
+  const firstIndex = order.indexOf(present[0])
+  const lastIndex = order.indexOf(present[present.length - 1])
+  const contiguous = present.length === lastIndex - firstIndex + 1
+  return contiguous
+    ? `${monthName(present[0], 'short')}–${monthName(present[present.length - 1], 'short')}`
+    : `${present.length} meses`
+}
+
 /**
  * Rótulo de un tramo de meses sin datos en la gráfica: los que todavía no llegan
  * ("Meses por venir · oct–dic") o los que no tienen ciclo ("Sin ciclo de

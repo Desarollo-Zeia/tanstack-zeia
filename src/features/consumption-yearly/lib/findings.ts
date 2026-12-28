@@ -1,5 +1,5 @@
 import { compareSameMonths, percentChange, sedeYearValues, type SedeSeries, type YearlyMetric } from './yearly-data'
-import { formatAmount, formatConsumption, formatPercentChange, monthName, monthsLabel } from './yearly-format'
+import { formatAmount, formatConsumption, formatPercentChange, monthName } from './yearly-format'
 
 /**
  * «Hallazgos detectados»: frases cortas sobre los inmuebles de un servicio en el año
@@ -69,41 +69,43 @@ function variation(values: Months): number | null {
   return Math.sqrt(variance) / mean
 }
 
-function lastValue(values: Months): { month: number; value: number } | null {
-  for (let i = values.length - 1; i >= 0; i--) {
-    const value = values[i]
-    if (value != null) return { month: i + 1, value }
+function lastValue(values: Months, monthsOrder: number[]): { month: number; value: number } | null {
+  for (let i = monthsOrder.length - 1; i >= 0; i--) {
+    const month = monthsOrder[i]
+    const value = values[month - 1]
+    if (value != null) return { month, value }
   }
   return null
 }
 
 /**
- * Cada mes contra el mes anterior, solo si los dos tienen dato: el de enero, contra
- * diciembre del año pasado. Con un hueco en el medio no se compara (no es «de un mes
- * al siguiente»).
+ * Cada mes contra el mes anterior, solo si los dos tienen dato: el primero del año,
+ * contra el último mes del año pasado. Con un hueco en el medio no se compara (no es
+ * «de un mes al siguiente»).
  */
-function stepsOf(values: Months, before: SedeYear['before']): Step[] {
+function stepsOf(values: Months, before: SedeYear['before'], monthsOrder: number[]): Step[] {
   const out: Step[] = []
-  for (let i = 0; i < values.length; i++) {
-    const value = values[i]
-    if (value == null) continue
-    const previous =
-      i > 0
-        ? values[i - 1] != null
-          ? { month: i, value: values[i - 1]!, previousYear: false }
-          : null
-        : before?.month === 12
-          ? { month: 12, value: before.value, previousYear: true }
-          : null
-    if (!previous) continue
+  const lastMonth = monthsOrder[monthsOrder.length - 1]
+  monthsOrder.forEach((month, index) => {
+    const value = values[month - 1]
+    if (value == null) return
+    let previous: { month: number; value: number; previousYear: boolean } | null = null
+    if (index > 0) {
+      const previousMonth = monthsOrder[index - 1]
+      const previousValue = values[previousMonth - 1]
+      if (previousValue != null) previous = { month: previousMonth, value: previousValue, previousYear: false }
+    } else if (before?.month === lastMonth) {
+      previous = { month: lastMonth, value: before.value, previousYear: true }
+    }
+    if (!previous) return
     out.push({
-      month: i + 1,
+      month,
       previousMonth: previous.month,
       previousYear: previous.previousYear,
       diff: value - previous.value,
       pct: percentChange(value, previous.value),
     })
-  }
+  })
   return out
 }
 
@@ -111,32 +113,45 @@ const isRise = (s: Step) => s.diff > 0 && s.pct != null && s.pct >= MIN_CHANGE_P
 const isDrop = (s: Step) => s.diff < 0 && s.pct != null && s.pct <= -MIN_CHANGE_PCT
 
 interface Wording {
-  year: number
   unit: string
   /** «facturó» con montos, «consumió» sin ellos. */
   verb: string
   formatStep: (value: number) => string
+  prevYear: string
 }
 
 /** «Septiembre facturó S/1,000 más que agosto (+25.0%)». */
 function stepText(step: Step, w: Wording): string {
-  const previous = `${monthName(step.previousMonth)}${step.previousYear ? ` de ${w.year - 1}` : ''}`
+  const previous = `${monthName(step.previousMonth)}${step.previousYear ? ` de ${w.prevYear}` : ''}`
   const pct = step.pct != null ? ` (${formatPercentChange(step.pct)})` : ''
   return `${monthName(step.month, 'title')} ${w.verb} ${w.formatStep(Math.abs(step.diff))} ${step.diff > 0 ? 'más' : 'menos'} que ${previous}${pct}`
 }
 
+function monthsSpan(months: number[], monthsOrder: number[]): { label: string; contiguous: boolean } {
+  const present = monthsOrder.filter((m) => months.includes(m))
+  if (present.length === 0) return { label: '', contiguous: false }
+  const firstIndex = monthsOrder.indexOf(present[0])
+  const lastIndex = monthsOrder.indexOf(present[present.length - 1])
+  const contiguous = present.length === lastIndex - firstIndex + 1
+  const label =
+    present.length === 1
+      ? monthName(present[0], 'short')
+      : contiguous
+        ? `${monthName(present[0], 'short')}–${monthName(present[present.length - 1], 'short')}`
+        : `${present.length} meses`
+  return { label, contiguous }
+}
+
 /** «Consumió 18.0% más que en ene–nov 2025» (solo los meses con dato en los dos años). */
-function yearText(pct: number, months: number[], year: number): string {
-  const sorted = [...months].sort((a, b) => a - b)
-  const contiguous = sorted.length > 1 && sorted[sorted.length - 1] - sorted[0] + 1 === sorted.length
-  const period =
-    sorted.length === 1 || contiguous ? `${monthsLabel(sorted)} ${year - 1}` : `los mismos ${sorted.length} meses de ${year - 1}`
+function yearText(pct: number, months: number[], w: Wording, monthsOrder: number[]): string {
+  const span = monthsSpan(months, monthsOrder)
+  const period = span.contiguous ? `${span.label} ${w.prevYear}` : `los mismos ${months.length} meses de ${w.prevYear}`
   if (Math.abs(pct) < MIN_CHANGE_PCT) return `Consumió casi lo mismo que en ${period} (${formatPercentChange(pct)})`
   return `Consumió ${Math.abs(pct).toFixed(1)}% ${pct > 0 ? 'más' : 'menos'} que en ${period}`
 }
 
 /** Varios inmuebles: cuál consume más, cuál subió más de un mes a otro y contra el año pasado, cuál es el más estable. */
-function acrossSedes(sedes: SedeYear[], w: Wording): Finding[] {
+function acrossSedes(sedes: SedeYear[], w: Wording, monthsOrder: number[]): Finding[] {
   const out: Finding[] = []
   const base = (s: SedeYear) => ({ sedeId: s.id, sedeName: s.name })
 
@@ -154,7 +169,7 @@ function acrossSedes(sedes: SedeYear[], w: Wording): Finding[] {
   }
 
   const rise = sedes
-    .flatMap((s) => stepsOf(s.steps, s.before).filter(isRise).map((step) => ({ sede: s, step })))
+    .flatMap((s) => stepsOf(s.steps, s.before, monthsOrder).filter(isRise).map((step) => ({ sede: s, step })))
     .sort((a, b) => b.step.diff - a.step.diff)[0]
   if (rise) out.push({ ...base(rise.sede), key: 'mayor-alza', month: rise.step.month, text: stepText(rise.step, w), tone: 'up' })
 
@@ -164,11 +179,11 @@ function acrossSedes(sedes: SedeYear[], w: Wording): Finding[] {
   })
   const up = [...vsPrevious].sort((a, b) => b.pct - a.pct)[0]
   if (up && up.pct >= MIN_CHANGE_PCT) {
-    out.push({ ...base(up.sede), key: 'sube-vs-anterior', month: null, text: yearText(up.pct, up.months, w.year), tone: 'up' })
+    out.push({ ...base(up.sede), key: 'sube-vs-anterior', month: null, text: yearText(up.pct, up.months, w, monthsOrder), tone: 'up' })
   }
   const down = [...vsPrevious].sort((a, b) => a.pct - b.pct)[0]
   if (down && down.pct <= -MIN_CHANGE_PCT) {
-    out.push({ ...base(down.sede), key: 'baja-vs-anterior', month: null, text: yearText(down.pct, down.months, w.year), tone: 'down' })
+    out.push({ ...base(down.sede), key: 'baja-vs-anterior', month: null, text: yearText(down.pct, down.months, w, monthsOrder), tone: 'down' })
   }
 
   // «Más estable» solo dice algo si hay con quién comparar.
@@ -191,11 +206,14 @@ function acrossSedes(sedes: SedeYear[], w: Wording): Finding[] {
 }
 
 /** Un inmueble: su mes más alto, la mayor alza y la mayor baja de un mes al siguiente, y contra el año pasado. */
-function withinSede(sede: SedeYear, w: Wording): Finding[] {
+function withinSede(sede: SedeYear, w: Wording, monthsOrder: number[]): Finding[] {
   const out: Finding[] = []
   const base = { sedeId: sede.id, sedeName: sede.name }
 
-  const months = sede.consumption.flatMap((value, i) => (value != null ? [{ month: i + 1, value }] : []))
+  const months = monthsOrder.flatMap((month) => {
+    const value = sede.consumption[month - 1]
+    return value != null ? [{ month, value }] : []
+  })
   const yearTotal = sumOf(sede.consumption)
   if (months.length >= MIN_MONTHS && yearTotal > 0) {
     const peak = months.reduce((best, m) => (m.value > best.value ? m : best))
@@ -208,7 +226,7 @@ function withinSede(sede: SedeYear, w: Wording): Finding[] {
     })
   }
 
-  const steps = stepsOf(sede.steps, sede.before)
+  const steps = stepsOf(sede.steps, sede.before, monthsOrder)
   const rise = steps.filter(isRise).sort((a, b) => b.diff - a.diff)[0]
   if (rise) out.push({ ...base, key: 'mayor-alza', month: rise.month, text: stepText(rise, w), tone: 'up' })
   const drop = steps.filter(isDrop).sort((a, b) => a.diff - b.diff)[0]
@@ -217,7 +235,7 @@ function withinSede(sede: SedeYear, w: Wording): Finding[] {
   const cmp = compareSameMonths(sede.consumption, sede.prevConsumption)
   if (cmp.pct != null) {
     const tone: FindingTone = Math.abs(cmp.pct) < MIN_CHANGE_PCT ? 'neutral' : cmp.pct > 0 ? 'up' : 'down'
-    out.push({ ...base, key: 'vs-anterior', month: null, text: yearText(cmp.pct, cmp.months, w.year), tone })
+    out.push({ ...base, key: 'vs-anterior', month: null, text: yearText(cmp.pct, cmp.months, w, monthsOrder), tone })
   }
   return out
 }
@@ -235,8 +253,13 @@ export function detectFindings(input: {
   currency: string | null
   unit: string
   limit?: number
+  /** Orden cronológico de los meses (Año Perú: 1–12; Año Toronto: 11–10). */
+  monthsOrder?: number[]
+  /** Rótulo del año anterior para los textos («2025» o «2024/25»). */
+  prevYearLabel?: string
 }): Finding[] {
-  const { series, sedeIds, names, year, currency, unit, limit = 5 } = input
+  const { series, sedeIds, names, year, currency, unit, limit = 5, monthsOrder, prevYearLabel } = input
+  const order = monthsOrder ?? Array.from({ length: 12 }, (_, i) => i + 1)
   const stepMetric: YearlyMetric = currency ? 'monto' : 'consumo'
   const sedes = sedeIds.flatMap((id): SedeYear[] => {
     const consumption = sedeYearValues(series, id, year, 'consumo', null, true)
@@ -249,16 +272,17 @@ export function detectFindings(input: {
         consumption,
         steps,
         prevConsumption: sedeYearValues(series, id, year - 1, 'consumo', null),
-        before: lastValue(sedeYearValues(series, id, year - 1, stepMetric, currency)),
+        before: lastValue(sedeYearValues(series, id, year - 1, stepMetric, currency), order),
       },
     ]
   })
   const wording: Wording = {
-    year,
     unit,
     verb: currency ? 'facturó' : 'consumió',
     formatStep: (value) => (currency ? formatAmount(value, currency) : formatConsumption(value, unit)),
+    prevYear: prevYearLabel ?? String(year - 1),
   }
-  const findings = sedes.length > 1 ? acrossSedes(sedes, wording) : sedes.length === 1 ? withinSede(sedes[0], wording) : []
+  const findings =
+    sedes.length > 1 ? acrossSedes(sedes, wording, order) : sedes.length === 1 ? withinSede(sedes[0], wording, order) : []
   return findings.slice(0, limit)
 }

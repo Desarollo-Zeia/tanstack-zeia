@@ -15,7 +15,7 @@ export interface HeroShare {
 interface GeneralHeroProps {
   /** De qué inmuebles es todo: uno ("Salaverry"), una ubicación ("Lima") o "Todos los inmuebles". */
   scope: { kind: 'sede' | 'sedes'; title: string; detail: string | null }
-  year: number
+  year: number | string
   /** Qué es la cifra grande ("Gasto total"). */
   totalLabel: string
   /** La cifra dicha con el inmueble y el año: «Lo que gastó Salaverry en 2026». */

@@ -14,24 +14,24 @@ import {
   yearRange,
 } from './year-compare'
 
-const fiscalApril = resolveCalendar('fiscal', null)
+const fiscalNovember = resolveCalendar('fiscal', null)
 
 describe('calendario', () => {
-  it('el Año Perú va de enero a diciembre; el Año Toronto empieza en abril si no se elige otro mes', () => {
+  it('el Año Perú va de enero a diciembre; el Año Toronto empieza en noviembre si no se elige otro mes', () => {
     expect(resolveCalendar(undefined, 7)).toEqual(CALENDAR_YEAR)
-    expect(fiscalApril).toEqual({ kind: 'fiscal', startMonth: 4 })
-    expect(resolveCalendar('fiscal', 1).startMonth).toBe(4)
-    expect(resolveCalendar('fiscal', 9).startMonth).toBe(9)
-    expect(monthOrder(fiscalApril)).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3])
+    expect(fiscalNovember).toEqual({ kind: 'fiscal', startMonth: 11 })
+    expect(resolveCalendar('fiscal', 1).startMonth).toBe(11)
+    expect(resolveCalendar('fiscal', 4).startMonth).toBe(4)
+    expect(monthOrder(fiscalNovember)).toEqual([11, 12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
   })
 
   it('el año fiscal lleva el número del año en que termina', () => {
-    expect(calendarYearOf(2026, 4, fiscalApril)).toBe(2025)
-    expect(calendarYearOf(2026, 3, fiscalApril)).toBe(2026)
+    expect(calendarYearOf(2026, 11, fiscalNovember)).toBe(2025)
+    expect(calendarYearOf(2026, 10, fiscalNovember)).toBe(2026)
     expect(calendarYearOf(2026, 4, CALENDAR_YEAR)).toBe(2026)
-    expect(yearLabel(2026, fiscalApril)).toBe('2025/26')
+    expect(yearLabel(2026, fiscalNovember)).toBe('2025/26')
     expect(yearLabel(2026, CALENDAR_YEAR)).toBe('2026')
-    expect(yearRange(2026, fiscalApril)).toBe('abr 2025 – mar 2026')
+    expect(yearRange(2026, fiscalNovember)).toBe('nov 2025 – oct 2026')
     expect(yearRange(2026, CALENDAR_YEAR)).toBe('ene–dic 2026')
   })
 })
@@ -47,8 +47,8 @@ describe('años a comparar', () => {
 
   it('solo los años con algún ciclo, según el calendario', () => {
     expect(availableYears(response, CALENDAR_YEAR)).toEqual([2025, 2026])
-    // may 2025 es del 2025/26 y feb 2026 también: un solo año fiscal
-    expect(availableYears(response, fiscalApril)).toEqual([2026])
+    // may 2025 es del 2024/25 y feb 2026 del 2025/26
+    expect(availableYears(response, fiscalNovember)).toEqual([2025, 2026])
   })
 
   it('sin pedido, el año que se ve y los dos anteriores; los pedidos que no existen se descartan', () => {
@@ -62,8 +62,33 @@ describe('años a comparar', () => {
     const line = yearLine(response, 2026, CALENDAR_YEAR, 'unitario', 'PEN')
     expect(line[1]).toMatchObject({ month: 2, calendarYear: 2026, consumption: 20, amount: 8, value: 0.4 })
     expect(line[0].value).toBeNull()
-    const fiscal = yearLine(response, 2026, fiscalApril, 'consumo', 'PEN')
-    expect(fiscal[1]).toMatchObject({ month: 5, calendarYear: 2025, value: 10 })
+    const fiscal = yearLine(response, 2026, fiscalNovember, 'consumo', 'PEN')
+    // Orden nov → oct: febrero 2026 está en la posición 4
+    expect(fiscal[3]).toMatchObject({ month: 2, calendarYear: 2026, value: 20 })
+  })
+
+  it('con la respuesta fiscal del backend, el año ya viene agrupado nov–oct', () => {
+    const fiscalResponse = buildResponse({
+      headquarterIds: [1],
+      yearType: 'fiscal',
+      years: [
+        {
+          year: 2026,
+          months: {
+            11: { consumption: 10, amount: 5 },
+            12: { consumption: 20, amount: 10 },
+            2: { consumption: 30, amount: 15 },
+          },
+        },
+      ],
+    })
+    expect(fiscalResponse.year_type).toBe('fiscal')
+    expect(fiscalResponse.results[0].months.map((m) => m.month)).toEqual([11, 12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    expect(fiscalResponse.results[0].months[0]).toMatchObject({ month: 11, fiscal_month: 1, calendar_year: 2025 })
+    expect(availableYears(fiscalResponse, fiscalNovember)).toEqual([2026])
+    const line = yearLine(fiscalResponse, 2026, fiscalNovember, 'consumo', 'PEN')
+    expect(line.map((p) => p.value)).toEqual([10, 20, null, 30, null, null, null, null, null, null, null, null])
+    expect(line[3]).toMatchObject({ month: 2, calendarYear: 2026, value: 30 })
   })
 })
 
@@ -105,5 +130,29 @@ describe('sedeVariations', () => {
 
   it('con un mes, solo ese mes; sin dato en los dos años, la sede no aparece', () => {
     expect(sedeVariations({ series, sedeIds: [1, 2], names, year: 2026, month: 2, cal: CALENDAR_YEAR, currency: 'PEN' })).toEqual([])
+  })
+
+  it('con la serie fiscal del backend, compara contra el año fiscal anterior', () => {
+    const fiscal = buildResponse({
+      headquarterIds: [1],
+      yearType: 'fiscal',
+      years: [
+        { year: 2026, months: { 11: { consumption: 100, amount: 50 } } },
+        { year: 2027, months: { 11: { consumption: 150, amount: 80 }, 12: { consumption: 10, amount: 5, reasons: ['current_cycle'] } } },
+      ],
+    })
+    const rows = sedeVariations({
+      series: buildSedeSeries(fiscal),
+      sedeIds: [1],
+      names: new Map([[1, 'Uno']]),
+      year: 2027,
+      month: null,
+      cal: fiscalNovember,
+      currency: 'PEN',
+      fiscalSeries: true,
+    })
+    expect(rows).toEqual([
+      { id: 1, name: 'Uno', months: [11], current: 150, previous: 100, diff: 50, pct: 50, amountDiff: 30 },
+    ])
   })
 })
