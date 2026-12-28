@@ -1,12 +1,15 @@
 import { useRouter } from '@tanstack/react-router'
+import { Lock } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/features/auth/hooks/use-auth'
 import { useRole, type Role } from '@/features/auth/hooks/use-role'
 import { ROLE_META, ROLE_ORDER, getLandingUrlForRole, isRoleAvailable } from '@/features/auth/lib/roles'
 
 /**
- * Cambio de perfil en el encabezado: gerencia o especialista, sobre la misma
- * cuenta. Al cambiar, lleva al inicio del perfil elegido.
+ * Cambio de perfil en el encabezado: Mira (gerencia) o Kai (especialista), con
+ * su avatar mini, sobre la misma cuenta. Al cambiar, lleva al inicio del perfil
+ * elegido. El perfil activo va sobre blanco, como en las tarjetas: sobre el
+ * celeste de la plataforma no se vería el borde celeste de Mira.
  */
 export function RoleSwitcher() {
   const { role, setRole } = useRole()
@@ -29,7 +32,6 @@ export function RoleSwitcher() {
     >
       {ROLE_ORDER.map((option) => {
         const meta = ROLE_META[option]
-        const Icon = meta.icon
         const active = role === option
         const available = isRoleAvailable(user, option)
         return (
@@ -45,15 +47,23 @@ export function RoleSwitcher() {
                 : `${meta.label} no disponible en esta cuenta`
             }
             className={cn(
-              'flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition-all duration-200',
+              'flex h-8 items-center gap-1.5 rounded-md pl-0.5 pr-3 text-xs font-semibold transition-all duration-200',
               active
-                ? 'bg-primary text-primary-foreground shadow-glow'
+                ? 'bg-white text-foreground shadow-glow ring-1 ring-primary/40'
                 : 'text-text-muted hover:bg-accent hover:text-text-primary',
-              !available && 'cursor-not-allowed opacity-40 hover:bg-transparent hover:text-text-muted'
+              !available && 'cursor-not-allowed hover:bg-transparent hover:text-text-muted'
             )}
           >
-            <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+            {/* Bloqueado: avatar en gris y al 55 %, con candado */}
+            <img
+              src={meta.miniAvatar}
+              alt=""
+              width={28}
+              height={28}
+              className={cn('h-7 w-7 shrink-0', !available && 'opacity-[0.55] grayscale')}
+            />
             <span>{meta.label}</span>
+            {!available && <Lock className="h-3 w-3" aria-hidden="true" />}
           </button>
         )
       })}

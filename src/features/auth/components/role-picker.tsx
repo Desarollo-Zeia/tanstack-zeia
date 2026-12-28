@@ -8,13 +8,6 @@ import { ROLE_META, ROLE_ORDER, getLandingUrlForRole, isRoleAvailable } from '@/
 import { DashboardShell } from '@/features/dashboard/components/shell'
 import { RoleIllustration } from './role-illustrations'
 
-/** Cuadrícula tenue del fondo de la ilustración, la misma de la cabecera del Dashboard general. */
-const GRID_BACKGROUND = {
-  backgroundImage:
-    'linear-gradient(rgba(28,28,30,0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(28,28,30,0.035) 1px, transparent 1px)',
-  backgroundSize: '22px 22px',
-}
-
 function RoleCard({
   role,
   index,
@@ -31,83 +24,101 @@ function RoleCard({
   const meta = ROLE_META[role]
   const Icon = meta.icon
   const descriptionId = useId()
+  // Perfil bloqueado: todo el texto de la tarjeta va en el mismo gris.
+  const tone = (color: string) => (available ? color : 'text-[#666e75]')
 
   return (
     <button
       type="button"
       onClick={onSelect}
       disabled={!available}
-      aria-label={available ? `Entrar como ${meta.label}` : `${meta.label} no disponible en esta cuenta`}
+      aria-label={available ? `Usar ${meta.label}` : `${meta.label} no disponible en esta cuenta`}
       aria-describedby={descriptionId}
       className={cn(
-        'group relative flex w-full flex-col overflow-hidden rounded-2xl border border-border/70 bg-card text-left shadow-soft',
-        'transition-[transform,box-shadow,border-color] duration-300 ease-out',
+        // Fondo siempre blanco. Sin borde, como en diseño: el contorno del hover va con `ring`.
+        'group relative mx-auto flex w-full max-w-[420px] flex-col overflow-hidden rounded-2xl bg-white text-left shadow-[0_2px_10px_rgba(27,29,33,0.06)]',
+        'transition-[transform,box-shadow] duration-300 ease-out',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2 focus-visible:ring-offset-[#F2F2F2]',
         available
-          ? 'hover:-translate-y-1 hover:border-primary/40 hover:shadow-[0_18px_40px_-18px_rgba(0,183,202,0.45)] motion-reduce:hover:translate-y-0'
+          ? 'hover:-translate-y-1 hover:shadow-[0_18px_40px_-18px_rgba(0,183,202,0.45)] hover:ring-1 hover:ring-primary/40 motion-reduce:hover:translate-y-0'
           : 'cursor-not-allowed'
       )}
-      // La animación de entrada termina en opacidad 1: lo no disponible se atenúa por dentro.
+      // La animación de entrada termina en opacidad 1: lo bloqueado se atenúa por dentro.
       style={{ animation: `slide-up-fade 0.6s ease-out ${0.1 + index * 0.1}s both` }}
     >
-      {/* La persona del perfil delante de la pantalla a la que entra */}
-      <span
-        className={cn('relative block border-b border-border/70 bg-[#F5F5F0]', !available && 'opacity-60 grayscale')}
-        style={GRID_BACKGROUND}
-      >
-        <RoleIllustration role={role} className="block h-auto w-full" />
-        {current && (
-          <span className="absolute left-4 top-4 rounded-full border border-primary/30 bg-card px-2.5 py-1 text-[11px] font-semibold text-primary shadow-soft">
-            Perfil actual
-          </span>
-        )}
-      </span>
+      {/* El avatar junto a la pantalla a la que entra; bloqueado, en gris y al 55 % */}
+      <RoleIllustration
+        role={role}
+        className={cn('border-b border-[#e4e8ea]', !available && 'opacity-[0.55] grayscale')}
+      />
 
-      <span className={cn('flex flex-1 flex-col px-6 pb-5 pt-5', !available && 'opacity-60')}>
-        <span className="label-executive">{meta.eyebrow}</span>
-        <span className="mt-1 text-2xl font-bold tracking-tight text-foreground">{meta.label}</span>
-        <span id={descriptionId} className="mt-1.5 block text-sm leading-relaxed text-text-secondary">
+      <span className="flex flex-1 flex-col gap-3 p-[22px]">
+        <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+          <span
+            className={cn(
+              'text-[11px] font-semibold uppercase leading-[normal] tracking-[1.2px]',
+              tone('text-[#007380]')
+            )}
+          >
+            {meta.eyebrow}
+          </span>
+          {current && (
+            // Margen negativo: la etiqueta no agranda la fila (las dos tarjetas quedan alineadas).
+            <span className="-my-[3px] rounded-full border border-primary/30 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#007380] shadow-soft">
+              Perfil actual
+            </span>
+          )}
+        </span>
+        <span className="flex items-baseline gap-2.5">
+          <span className={cn('text-2xl font-bold leading-[1.2]', tone('text-[#1b1d21]'))}>{meta.label}</span>
+          <span className={cn('text-base font-medium leading-[normal]', tone('text-[#1b1d21]'))}>{meta.tagline}</span>
+        </span>
+        <span id={descriptionId} className={cn('block flex-1 text-sm leading-[1.6]', tone('text-[#4a5560]'))}>
           {meta.description}
         </span>
-        <span className="mb-5 mt-4 flex flex-wrap gap-1.5">
+        <span className="flex flex-wrap gap-1.5">
           {meta.highlights.map((item) => (
             <span
               key={item}
-              className="rounded-full border border-border bg-background px-2.5 py-1 text-xs font-medium text-text-secondary"
+              className={cn(
+                'rounded-[20px] border border-[#dbe5d8] bg-[#f8faf5] px-[11px] py-1 text-[12px] font-medium',
+                tone('text-[#3a444d]')
+              )}
             >
               {item}
             </span>
           ))}
         </span>
 
-        <span className="mt-auto flex items-center justify-between gap-4 border-t border-border/70 pt-4">
-          <span className="flex min-w-0 items-center gap-3">
-            <span
-              className={cn(
-                'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl',
-                available ? 'bg-primary/10 text-primary' : 'bg-black/[0.05] text-text-muted'
-              )}
-            >
-              <Icon className="h-5 w-5" aria-hidden="true" />
+        {/* box-content: los 44 px de alto mínimo son sin contar el borde ni el espacio de arriba, como en diseño */}
+        <span className="box-content flex min-h-[44px] items-center gap-3 border-t border-[#e4e8ea] pt-4">
+          <span
+            className={cn(
+              'flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px]',
+              available ? 'bg-[#e0f6f8] text-[#007380]' : 'bg-[#eff1f2] text-[#666e75]'
+            )}
+          >
+            <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
+          </span>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className={cn('text-[14px] font-semibold', tone('text-[#1b1d21]'))}>
+              {available ? `Usar ${meta.label}` : 'No disponible en esta cuenta'}
             </span>
-            <span className="min-w-0">
-              <span className="block text-sm font-semibold text-foreground">
-                {available ? `Entrar como ${meta.label}` : 'No disponible en esta cuenta'}
-              </span>
-              {available && <span className="block text-xs text-text-muted">{meta.destination}</span>}
-            </span>
+            {available && <span className="text-[12px] text-[#56616b]">{meta.destination}</span>}
           </span>
           <span
             aria-hidden="true"
             className={cn(
-              'flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-border text-text-secondary transition-colors duration-300',
-              available && 'group-hover:border-primary group-hover:bg-primary group-hover:text-white'
+              'flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#c9d1d5] transition-colors duration-300',
+              available
+                ? 'text-[#1b1d21] group-hover:border-primary group-hover:bg-primary group-hover:text-white'
+                : 'text-[#666e75]'
             )}
           >
             {available ? (
-              <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-0.5" />
+              <ArrowRight className="h-[17px] w-[17px] transition-transform duration-300 group-hover:translate-x-0.5" />
             ) : (
-              <Lock className="h-4 w-4" />
+              <Lock className="h-[17px] w-[17px]" />
             )}
           </span>
         </span>
@@ -117,9 +128,10 @@ function RoleCard({
 }
 
 /**
- * Elección de perfil tras el login: dos tarjetas, gerencia y especialista, sobre
- * la misma cuenta, dentro del marco de la plataforma (el mismo encabezado). El
- * perfil se guarda en el navegador y se puede cambiar en el encabezado.
+ * Elección de perfil tras el login: dos tarjetas, Mira (gerencia) y Kai
+ * (especialista técnico), sobre la misma cuenta, dentro del marco de la
+ * plataforma (el mismo encabezado). El perfil se guarda en el navegador y se
+ * puede cambiar en el encabezado.
  */
 export function RolePicker() {
   const router = useRouter()
@@ -155,20 +167,26 @@ export function RolePicker() {
 
   return (
     <DashboardShell showSidebar={false} showResourceSwitcher={false} showRoleSwitcher={false}>
-      <div className="mx-auto flex min-h-full w-full max-w-[940px] flex-col justify-center py-2 lg:py-4">
-        <header className="mb-8 text-center" style={{ animation: 'slide-up-fade 0.6s ease-out both' }}>
-          <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-primary">Perfil de uso</p>
-          <h1 className="mt-2 text-[28px] font-bold leading-tight tracking-tight text-foreground md:text-[36px]">
-            ¿Cómo vas a usar la plataforma?
+      <div className="mx-auto flex min-h-full w-full max-w-[864px] flex-col justify-center py-2 lg:py-4">
+        <header
+          className="mx-auto mb-8 flex max-w-[520px] flex-col items-center gap-3 text-center"
+          style={{ animation: 'slide-up-fade 0.6s ease-out both' }}
+        >
+          <p className="font-mono text-[11px] font-medium uppercase leading-[normal] tracking-[2px] text-[#007380]">
+            Perfil de uso
+          </p>
+          <h1 className="text-balance text-[28px] font-bold leading-[1.2] tracking-[-0.8px] text-[#1b1d21] md:text-[33px]">
+            ¿Usas Mira o usas Kai?
           </h1>
-          <p className="mx-auto mt-3 max-w-[560px] text-[15px] leading-relaxed text-text-secondary">
-            {firstName && <span className="font-semibold text-foreground">Hola, {firstName}. </span>}
+          <p className="text-sm leading-[1.6] text-[#4a5560]">
+            {firstName && <span className="font-semibold text-[#1b1d21]">Hola, {firstName}. </span>}
             Es la misma cuenta con dos perfiles: elige con cuál entrar. Puedes cambiarlo cuando quieras desde el
             encabezado.
           </p>
         </header>
 
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:gap-6">
+        {/* En celular, una tarjeta debajo de la otra */}
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
           {ROLE_ORDER.map((role, index) => (
             <RoleCard
               key={role}

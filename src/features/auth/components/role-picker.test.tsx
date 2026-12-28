@@ -31,48 +31,119 @@ function setSession(user: User) {
   localStorage.setItem('zeia-auth', JSON.stringify({ token: 'abc', user }))
 }
 
+/** El avatar de la tarjeta: una imagen decorativa (sin texto alternativo). */
+function avatarOf(card: HTMLElement) {
+  return card.querySelector('img')
+}
+
 describe('RolePicker', () => {
   beforeEach(() => {
     localStorage.clear()
     navigate.mockClear()
   })
 
-  it('muestra las dos tarjetas de perfil: gerencia y especialista', () => {
+  it('pregunta si usas Mira o Kai, con el saludo de siempre', () => {
     setSession(mockUser())
     render(<RolePicker />)
 
-    expect(screen.getByRole('button', { name: 'Entrar como Gerencia' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Entrar como Especialista' })).toBeInTheDocument()
+    expect(screen.getByText('Perfil de uso')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: '¿Usas Mira o usas Kai?' })).toBeInTheDocument()
+    expect(screen.getByText('Hola, Zeia.')).toBeInTheDocument()
+    expect(screen.getByText(/Es la misma cuenta con dos perfiles: elige con cuál entrar/)).toBeInTheDocument()
   })
 
-  it('al elegir gerencia guarda el perfil y entra al Dashboard General', async () => {
+  it('con los dos perfiles muestra a Mira, para la gerencia, y a Kai, para el especialista técnico', () => {
+    setSession(mockUser())
+    render(<RolePicker />)
+
+    const mira = screen.getByRole('button', { name: 'Usar Mira' })
+    expect(mira).toBeEnabled()
+    expect(within(mira).getByText('Para la gerencia')).toBeInTheDocument()
+    expect(within(mira).getByText('Mira')).toBeInTheDocument()
+    expect(within(mira).getByText('Ve claro.')).toBeInTheDocument()
+    expect(
+      within(mira).getByText('Lo que gastas y cuánto consume cada inmueble, en luz y agua, sin tecnicismos.')
+    ).toBeInTheDocument()
+    expect(within(mira).getByText('Abre el Dashboard de gerencia')).toBeInTheDocument()
+
+    const kai = screen.getByRole('button', { name: 'Usar Kai' })
+    expect(kai).toBeEnabled()
+    expect(within(kai).getByText('Para el especialista técnico')).toBeInTheDocument()
+    expect(within(kai).getByText('Kai')).toBeInTheDocument()
+    expect(within(kai).getByText('Nunca duerme.')).toBeInTheDocument()
+    expect(
+      within(kai).getByText('La red de tu operación: tableros, puntos de medición, potencia y alertas.')
+    ).toBeInTheDocument()
+    expect(within(kai).getByText('Abre el Mapa de Red')).toBeInTheDocument()
+  })
+
+  it('cada tarjeta lleva el avatar de diseño de 152 px: Mira en calma y Kai vigilando', () => {
+    setSession(mockUser())
+    render(<RolePicker />)
+
+    const miraAvatar = avatarOf(screen.getByRole('button', { name: 'Usar Mira' }))
+    expect(miraAvatar).toHaveAttribute('src', '/images/avatars/Mira_en_calma.svg')
+    expect(miraAvatar).toHaveAttribute('width', '152')
+    expect(miraAvatar).toHaveAttribute('height', '152')
+
+    const kaiAvatar = avatarOf(screen.getByRole('button', { name: 'Usar Kai' }))
+    expect(kaiAvatar).toHaveAttribute('src', '/images/avatars/Kai_vigilando.svg')
+    expect(kaiAvatar).toHaveAttribute('width', '152')
+    expect(kaiAvatar).toHaveAttribute('height', '152')
+  })
+
+  it('al usar Mira guarda el perfil y entra al Dashboard de gerencia', async () => {
     const user = userEvent.setup()
     setSession(mockUser())
     render(<RolePicker />)
 
-    await user.click(screen.getByRole('button', { name: 'Entrar como Gerencia' }))
+    await user.click(screen.getByRole('button', { name: 'Usar Mira' }))
 
     expect(localStorage.getItem('zeia-role')).toBe('gerencia')
     expect(navigate).toHaveBeenCalledWith({ to: '/energia/dashboard/general' })
   })
 
-  it('al elegir especialista guarda el perfil y entra al Mapa de Red', async () => {
+  it('al usar Kai guarda el perfil y entra al Mapa de Red', async () => {
     const user = userEvent.setup()
     setSession(mockUser())
     render(<RolePicker />)
 
-    await user.click(screen.getByRole('button', { name: 'Entrar como Especialista' }))
+    await user.click(screen.getByRole('button', { name: 'Usar Kai' }))
 
     expect(localStorage.getItem('zeia-role')).toBe('especialista')
     expect(navigate).toHaveBeenCalledWith({ to: '/energia/dashboard/mapa' })
   })
 
-  it('deshabilita el perfil que la cuenta no puede usar', () => {
+  it('sin acceso a Mira: su tarjeta queda bloqueada, con el avatar en gris al 55 % y candado', async () => {
+    const user = userEvent.setup()
+    // Solo luz y sin el Consumo Tarifario: la cuenta no tiene el Dashboard de gerencia.
+    setSession(mockUser({ is_user_water_monitoring: false }))
+    render(<RolePicker />)
+
+    const mira = screen.getByRole('button', { name: 'Mira no disponible en esta cuenta' })
+    expect(mira).toBeDisabled()
+    expect(within(mira).getByText('No disponible en esta cuenta')).toBeInTheDocument()
+    expect(within(mira).queryByText('Usar Mira')).not.toBeInTheDocument()
+    expect(within(mira).queryByText('Abre el Dashboard de gerencia')).not.toBeInTheDocument()
+    expect(avatarOf(mira)?.parentElement).toHaveClass('grayscale', 'opacity-[0.55]')
+    expect(mira.querySelector('.lucide-lock')).toBeInTheDocument()
+
+    await user.click(mira)
+    expect(navigate).not.toHaveBeenCalled()
+    expect(localStorage.getItem('zeia-role')).toBeNull()
+
+    const kai = screen.getByRole('button', { name: 'Usar Kai' })
+    expect(kai).toBeEnabled()
+    expect(avatarOf(kai)?.parentElement).not.toHaveClass('grayscale')
+    expect(kai.querySelector('.lucide-lock')).not.toBeInTheDocument()
+  })
+
+  it('deshabilita a Kai si la cuenta no tiene energía', () => {
     setSession(mockUser({ is_user_energy_monitoring: false }))
     render(<RolePicker />)
 
-    expect(screen.getByRole('button', { name: 'Entrar como Gerencia' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: 'Especialista no disponible en esta cuenta' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Usar Mira' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Kai no disponible en esta cuenta' })).toBeDisabled()
   })
 
   it('sin sesión invita a iniciar sesión', () => {
@@ -95,9 +166,9 @@ describe('RolePicker', () => {
     localStorage.setItem('zeia-role', 'especialista')
     render(<RolePicker />)
 
-    const especialista = screen.getByRole('button', { name: 'Entrar como Especialista' })
-    const gerencia = screen.getByRole('button', { name: 'Entrar como Gerencia' })
-    expect(within(especialista).getByText('Perfil actual')).toBeInTheDocument()
-    expect(within(gerencia).queryByText('Perfil actual')).not.toBeInTheDocument()
+    const kai = screen.getByRole('button', { name: 'Usar Kai' })
+    const mira = screen.getByRole('button', { name: 'Usar Mira' })
+    expect(within(kai).getByText('Perfil actual')).toBeInTheDocument()
+    expect(within(mira).queryByText('Perfil actual')).not.toBeInTheDocument()
   })
 })
