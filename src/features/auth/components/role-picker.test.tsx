@@ -31,9 +31,9 @@ function setSession(user: User) {
   localStorage.setItem('zeia-auth', JSON.stringify({ token: 'abc', user }))
 }
 
-/** El avatar de la tarjeta: una imagen decorativa (sin texto alternativo). */
+/** El avatar de la tarjeta: el SVG de diseño en línea (decorativo). */
 function avatarOf(card: HTMLElement) {
-  return card.querySelector('img')
+  return card.querySelector('svg[data-avatar]')
 }
 
 describe('RolePicker', () => {
@@ -77,19 +77,21 @@ describe('RolePicker', () => {
     expect(within(kai).getByText('Abre el Mapa de Red')).toBeInTheDocument()
   })
 
-  it('cada tarjeta lleva el avatar de diseño de 152 px: Mira en calma y Kai vigilando', () => {
+  it('cada tarjeta lleva el avatar de diseño de 152 px: Mira en calma y Kai vigilando, que miran al cursor', () => {
     setSession(mockUser())
     render(<RolePicker />)
 
     const miraAvatar = avatarOf(screen.getByRole('button', { name: 'Usar Mira' }))
-    expect(miraAvatar).toHaveAttribute('src', '/images/avatars/Mira_en_calma.svg')
+    expect(miraAvatar).toHaveAttribute('data-avatar', 'Mira_en_calma')
     expect(miraAvatar).toHaveAttribute('width', '152')
     expect(miraAvatar).toHaveAttribute('height', '152')
+    expect(miraAvatar).toHaveAttribute('data-live')
 
     const kaiAvatar = avatarOf(screen.getByRole('button', { name: 'Usar Kai' }))
-    expect(kaiAvatar).toHaveAttribute('src', '/images/avatars/Kai_vigilando.svg')
+    expect(kaiAvatar).toHaveAttribute('data-avatar', 'Kai_vigilando')
     expect(kaiAvatar).toHaveAttribute('width', '152')
     expect(kaiAvatar).toHaveAttribute('height', '152')
+    expect(kaiAvatar).toHaveAttribute('data-live')
   })
 
   it('al usar Mira guarda el perfil y entra al Dashboard de gerencia', async () => {
@@ -114,7 +116,7 @@ describe('RolePicker', () => {
     expect(navigate).toHaveBeenCalledWith({ to: '/energia/dashboard/mapa' })
   })
 
-  it('sin acceso a Mira: su tarjeta queda bloqueada, con el avatar en gris al 55 % y candado', async () => {
+  it('sin acceso a Mira: su tarjeta queda bloqueada, con el avatar quieto, en gris al 55 % y candado', async () => {
     const user = userEvent.setup()
     // Solo luz y sin el Consumo Tarifario: la cuenta no tiene el Dashboard de gerencia.
     setSession(mockUser({ is_user_water_monitoring: false }))
@@ -126,6 +128,7 @@ describe('RolePicker', () => {
     expect(within(mira).queryByText('Usar Mira')).not.toBeInTheDocument()
     expect(within(mira).queryByText('Abre el Dashboard de gerencia')).not.toBeInTheDocument()
     expect(avatarOf(mira)?.parentElement).toHaveClass('grayscale', 'opacity-[0.55]')
+    expect(avatarOf(mira)).not.toHaveAttribute('data-live')
     expect(mira.querySelector('.lucide-lock')).toBeInTheDocument()
 
     await user.click(mira)
@@ -135,6 +138,7 @@ describe('RolePicker', () => {
     const kai = screen.getByRole('button', { name: 'Usar Kai' })
     expect(kai).toBeEnabled()
     expect(avatarOf(kai)?.parentElement).not.toHaveClass('grayscale')
+    expect(avatarOf(kai)).toHaveAttribute('data-live')
     expect(kai.querySelector('.lucide-lock')).not.toBeInTheDocument()
   })
 

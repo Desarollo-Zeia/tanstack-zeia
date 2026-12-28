@@ -46,9 +46,10 @@ function RoleCard({
       // La animación de entrada termina en opacidad 1: lo bloqueado se atenúa por dentro.
       style={{ animation: `slide-up-fade 0.6s ease-out ${0.1 + index * 0.1}s both` }}
     >
-      {/* El avatar junto a la pantalla a la que entra; bloqueado, en gris y al 55 % */}
+      {/* El avatar junto a la pantalla a la que entra; bloqueado, quieto, en gris y al 55 % */}
       <RoleIllustration
         role={role}
+        live={available}
         className={cn('border-b border-[#e4e8ea]', !available && 'opacity-[0.55] grayscale')}
       />
 

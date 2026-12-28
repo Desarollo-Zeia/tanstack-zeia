@@ -1,14 +1,14 @@
 import type { Role } from '@/features/auth/hooks/use-role'
-import { ROLE_META } from '@/features/auth/lib/roles'
 import { cn } from '@/lib/utils'
+import { RoleAvatar } from './role-avatar'
 
 /*
  * Ilustración de cada tarjeta de perfil: el avatar (Mira o Kai) junto a una
  * miniatura de la pantalla a la que entra (Mira → Dashboard de gerencia, Kai →
  * Mapa de Red). Medidas y colores del HTML de referencia de diseño.
  *
- * El avatar va en un <img>: es el SVG de diseño sin tocar, y así sus ids internos
- * (Kai y Kai mini repiten los mismos) no chocan con otros SVG de la página.
+ * El avatar es el SVG de diseño dibujado en línea (`role-avatar.tsx`): mira al
+ * cursor y, con el hover de la tarjeta, hace el gesto de su personaje.
  */
 
 const CYAN = '#00b7ca'
@@ -72,15 +72,16 @@ function MapaDeRedPreview() {
 
 /**
  * La ilustración del perfil (decorativa: el botón que la contiene ya dice qué perfil es).
- * En pantallas muy angostas (menos de 360 px) queda solo el avatar.
+ * En pantallas muy angostas (menos de 360 px) queda solo el avatar. `live`: el avatar
+ * mira al cursor y reacciona al hover (perfil bloqueado: quieto).
  */
-export function RoleIllustration({ role, className }: { role: Role; className?: string }) {
+export function RoleIllustration({ role, live, className }: { role: Role; live: boolean; className?: string }) {
   return (
     <span
       aria-hidden="true"
       className={cn('flex h-[200px] items-center justify-center gap-[18px] bg-white px-5', className)}
     >
-      <img src={ROLE_META[role].avatar} alt="" width={152} height={152} className="h-[152px] w-[152px] shrink-0" />
+      <RoleAvatar role={role} live={live} className="h-[152px] w-[152px] shrink-0" />
       <span className="hidden min-w-0 flex-[0_1_200px] flex-col gap-2.5 rounded-xl border border-[#e4e8ea] bg-white p-3.5 min-[360px]:flex">
         {role === 'gerencia' ? <GastoTotalPreview /> : <MapaDeRedPreview />}
       </span>

@@ -405,6 +405,163 @@
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
+   MIRA Y KAI — miran al cursor (useGaze) y, con el hover del botón que los
+   contiene (`group`: su tarjeta o su botón del encabezado), hacen el gesto de
+   su personaje, según la cartilla de diseño:
+   · Mira («Ve claro.»; cara serena, solo sonríe con una buena noticia):
+     parpadea, inclina la cabeza y sonríe, con el aro verde de su buena noticia.
+   · Kai («Nunca duerme.»; investiga hasta dar con la causa y no sonríe: cuando
+     algo se resuelve, su borde se enciende en verde): abre los ojos, mira a un
+     lado y al otro, y se le dibuja el borde verde.
+   Perfil bloqueado (sin `data-live`): quieto.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* Capas que siguen al cursor: la transición suaviza el paso de un cuadro a otro */
+.avatar-gaze {
+  transition: transform 0.25s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+/* Partes que se giran o se escalan sobre su propio centro */
+.avatar-part {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.mira-ring {
+  transition: stroke 0.35s ease, stroke-opacity 0.35s ease, stroke-width 0.35s ease;
+}
+
+.mira-head {
+  transition: transform 0.55s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.mira-mouth {
+  transition: opacity 0.2s ease 0.1s;
+}
+
+/* La sonrisa nace de la boca en calma: crece desde su tamaño */
+.mira-smile {
+  transform: scale(0.65, 0.3);
+  transition: opacity 0.2s ease 0.1s, transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) 0.1s;
+}
+
+/* Cuánto recorre Kai con la mirada: las pupilas en la tarjeta, los lentes en el mini */
+.kai-scan {
+  --kai-scan: 4px;
+}
+
+[data-avatar='Kai_mini'] .kai-scan {
+  --kai-scan: 10px;
+}
+
+/* El borde mide 1 (pathLength): con el trazo corrido en 1 no se ve; en 0, completo */
+.kai-border {
+  stroke-dasharray: 1;
+  transition: opacity 0.3s ease;
+}
+
+.group:is(:hover, :focus-visible) [data-live] .mira-ring {
+  stroke: #00c245;
+  stroke-opacity: 1;
+  stroke-width: 5px;
+}
+
+.group:is(:hover, :focus-visible) [data-live] .mira-head {
+  transform: rotate(-6deg);
+}
+
+.group:is(:hover, :focus-visible) [data-live] .mira-eye {
+  animation: mira-blink 0.3s ease-in-out;
+}
+
+.group:is(:hover, :focus-visible) [data-live] .mira-mouth {
+  opacity: 0;
+}
+
+.group:is(:hover, :focus-visible) [data-live] .mira-smile {
+  opacity: 1;
+  transform: none;
+}
+
+.group:is(:hover, :focus-visible) [data-live] .kai-eye {
+  animation: kai-alert 1s ease-in-out;
+}
+
+.group:is(:hover, :focus-visible) [data-live] .kai-scan {
+  animation: kai-scan 0.9s ease-in-out 0.1s;
+}
+
+.group:is(:hover, :focus-visible) [data-live] .kai-border {
+  opacity: 1;
+  animation: kai-border-on 0.6s ease-out 0.75s backwards;
+}
+
+@keyframes mira-blink {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  40%,
+  60% {
+    transform: scaleY(0.1);
+  }
+}
+
+/* Abre los ojos como en su estado «avisando»: los lentes, más altos */
+@keyframes kai-alert {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  15%,
+  70% {
+    transform: scale(1.06, 1.14);
+  }
+}
+
+@keyframes kai-scan {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  30% {
+    transform: translateX(calc(var(--kai-scan) * -1));
+  }
+  70% {
+    transform: translateX(var(--kai-scan));
+  }
+}
+
+@keyframes kai-border-on {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Con menos movimiento no siguen al cursor (useGaze) ni se mueven: solo aparecen la sonrisa y el borde verde */
+@media (prefers-reduced-motion: reduce) {
+  .mira-head {
+    transition: none;
+  }
+
+  .mira-smile {
+    transform: none;
+    transition: opacity 0.2s ease;
+  }
+
+  .group:is(:hover, :focus-visible) [data-live] :is(.mira-eye, .kai-eye, .kai-scan, .kai-border) {
+    animation: none;
+  }
+
+  .group:is(:hover, :focus-visible) [data-live] .mira-head {
+    transform: none;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
    MAPA DE RED — flujo de energía por los conductores y entrada de nodos
    ═══════════════════════════════════════════════════════════════════════ */
 

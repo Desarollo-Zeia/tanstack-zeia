@@ -32,13 +32,18 @@ function setSession(user: User, role: string) {
   localStorage.setItem('zeia-role', role)
 }
 
+/** El avatar mini del botón: el SVG de diseño en línea (decorativo). */
+function avatarOf(button: HTMLElement) {
+  return button.querySelector('svg[data-avatar]')
+}
+
 describe('RoleSwitcher', () => {
   beforeEach(() => {
     localStorage.clear()
     navigate.mockClear()
   })
 
-  it('muestra a Mira y a Kai en el encabezado con su avatar mini de 28 px', () => {
+  it('muestra a Mira y a Kai en el encabezado con su avatar mini de 28 px, que mira al cursor', () => {
     setSession(mockUser(), 'gerencia')
     render(<RoleSwitcher />)
 
@@ -47,11 +52,12 @@ describe('RoleSwitcher', () => {
     const kai = within(group).getByRole('button', { name: 'Kai' })
     expect(mira).toHaveAttribute('aria-pressed', 'true')
     expect(kai).toHaveAttribute('aria-pressed', 'false')
-    expect(mira.querySelector('img')).toHaveAttribute('src', '/images/avatars/Mira_mini.svg')
-    expect(kai.querySelector('img')).toHaveAttribute('src', '/images/avatars/Kai_mini.svg')
+    expect(avatarOf(mira)).toHaveAttribute('data-avatar', 'Mira_mini')
+    expect(avatarOf(kai)).toHaveAttribute('data-avatar', 'Kai_mini')
     for (const button of [mira, kai]) {
-      expect(button.querySelector('img')).toHaveAttribute('width', '28')
-      expect(button.querySelector('img')).toHaveAttribute('height', '28')
+      expect(avatarOf(button)).toHaveAttribute('width', '28')
+      expect(avatarOf(button)).toHaveAttribute('height', '28')
+      expect(avatarOf(button)).toHaveAttribute('data-live')
     }
   })
 
@@ -67,18 +73,20 @@ describe('RoleSwitcher', () => {
     expect(screen.getByRole('button', { name: 'Kai' })).toHaveAttribute('aria-pressed', 'true')
   })
 
-  it('sin acceso a Mira: queda bloqueada, con el avatar en gris al 55 % y candado', () => {
+  it('sin acceso a Mira: queda bloqueada, con el avatar quieto, en gris al 55 % y candado', () => {
     setSession(mockUser({ is_user_water_monitoring: false }), 'especialista')
     render(<RoleSwitcher />)
 
     const mira = screen.getByRole('button', { name: 'Mira' })
     expect(mira).toBeDisabled()
     expect(mira).toHaveAttribute('title', 'Mira no disponible en esta cuenta')
-    expect(mira.querySelector('img')).toHaveClass('grayscale', 'opacity-[0.55]')
+    expect(avatarOf(mira)).toHaveClass('grayscale', 'opacity-[0.55]')
+    expect(avatarOf(mira)).not.toHaveAttribute('data-live')
     expect(mira.querySelector('.lucide-lock')).toBeInTheDocument()
 
     const kai = screen.getByRole('button', { name: 'Kai' })
     expect(kai).toBeEnabled()
-    expect(kai.querySelector('img')).not.toHaveClass('grayscale')
+    expect(avatarOf(kai)).not.toHaveClass('grayscale')
+    expect(avatarOf(kai)).toHaveAttribute('data-live')
   })
 })

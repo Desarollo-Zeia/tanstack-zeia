@@ -20,19 +20,15 @@ export interface RoleMeta {
   /** Lo que se ve en ese perfil, en pocas palabras (las etiquetas de la tarjeta). */
   highlights: string[]
   destination: string
-  /** Avatar de la tarjeta (152 px). SVG tal cual lo entregó diseño: no se cambian colores, forma ni expresión. */
-  avatar: string
-  /** Avatar mini del encabezado (28 px). */
-  miniAvatar: string
   icon: LucideIcon
 }
 
 /**
  * Los dos perfiles de una misma cuenta, cada uno con su avatar: Mira, para la
  * gerencia (el gasto y los inmuebles de un vistazo), y Kai, para el especialista
- * técnico (la red, los tableros y los puntos). Los avatares están en
- * `public/images/avatars/`; los demás estados (hablando, avisando, buena noticia)
- * no se usan en la elección de perfil.
+ * técnico (la red, los tableros y los puntos). Los avatares se dibujan en
+ * `components/role-avatar.tsx`, iguales en reposo a los SVG de diseño de
+ * `public/images/avatars/` (no se cambian colores, forma ni expresión).
  */
 export const ROLE_META: Record<Role, RoleMeta> = {
   gerencia: {
@@ -43,8 +39,6 @@ export const ROLE_META: Record<Role, RoleMeta> = {
     description: 'Lo que gastas y cuánto consume cada inmueble, en luz y agua, sin tecnicismos.',
     highlights: ['Gasto total', 'Inmuebles', 'Hallazgos'],
     destination: 'Abre el Dashboard de gerencia',
-    avatar: '/images/avatars/Mira_en_calma.svg',
-    miniAvatar: '/images/avatars/Mira_mini.svg',
     icon: LayoutDashboard,
   },
   especialista: {
@@ -55,8 +49,6 @@ export const ROLE_META: Record<Role, RoleMeta> = {
     description: 'La red de tu operación: tableros, puntos de medición, potencia y alertas.',
     highlights: ['Mapa de Red', 'Potencia', 'Desbalance'],
     destination: 'Abre el Mapa de Red',
-    avatar: '/images/avatars/Kai_vigilando.svg',
-    miniAvatar: '/images/avatars/Kai_mini.svg',
     icon: Network,
   },
 }
