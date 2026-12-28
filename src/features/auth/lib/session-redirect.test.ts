@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest'
 import { isRedirect } from '@tanstack/react-router'
-import { getSafeRedirect, requireEnergySession } from './session-redirect'
+import {
+  getAlertTokenFromRedirect,
+  getSafeRedirect,
+  requireEnergySession,
+} from './session-redirect'
 
 // El enlace «Revisar alerta» del correo, como llega: los ids entre comillas, como los escribe la app.
 const ALERT_LINK =
@@ -32,6 +36,26 @@ describe('getSafeRedirect', () => {
     expect(getSafeRedirect(undefined)).toBeUndefined()
     expect(getSafeRedirect(42)).toBeUndefined()
     expect(getSafeRedirect({ to: '/energia/dashboard/home' })).toBeUndefined()
+  })
+})
+
+describe('getAlertTokenFromRedirect', () => {
+  it('extrae el token alerta de la pantalla a la que se vuelve tras el login', () => {
+    expect(
+      getAlertTokenFromRedirect(
+        `${ALERT_LINK}&alerta=energy%3A123%3Aabc`
+      )
+    ).toBe('energy:123:abc')
+    expect(
+      getAlertTokenFromRedirect('/energia/water/dashboard/home?alerta=water-token#fin')
+    ).toBe('water-token')
+  })
+
+  it('devuelve undefined si no hay token o el destino no es local', () => {
+    expect(getAlertTokenFromRedirect(ALERT_LINK)).toBeUndefined()
+    expect(getAlertTokenFromRedirect(undefined)).toBeUndefined()
+    expect(getAlertTokenFromRedirect('https://otro.com/energia/dashboard/home?alerta=x')).toBeUndefined()
+    expect(getAlertTokenFromRedirect('/energia/dashboard/home?alerta=')).toBeUndefined()
   })
 })
 

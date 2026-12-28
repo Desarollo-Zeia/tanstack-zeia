@@ -27,6 +27,7 @@ export const Route = createFileRoute('/energia/dashboard/home')({
       pagina: asParam(search.pagina),
       desde: typeof search.desde === 'string' ? search.desde : undefined,
       hasta: typeof search.hasta === 'string' ? search.hasta : undefined,
+      ...(typeof search.alerta === 'string' ? { alerta: search.alerta } : {}),
     }
   },
 })

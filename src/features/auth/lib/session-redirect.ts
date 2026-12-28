@@ -31,6 +31,21 @@ export function getSafeRedirect(value: unknown): string | undefined {
 }
 
 /**
+ * Token firmado de la alerta que viaja en la pantalla a la que se vuelve tras el login.
+ * El enlace del correo lo trae como `?alerta=...`; si no existe, devuelve `undefined`.
+ */
+export function getAlertTokenFromRedirect(redirect: string | undefined): string | undefined {
+  if (!redirect) return undefined
+  try {
+    const url = new URL(redirect, LOCAL_ORIGIN)
+    if (url.origin !== LOCAL_ORIGIN) return undefined
+    return url.searchParams.get('alerta') || undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
  * `beforeLoad` de las pantallas protegidas: sin sesión, al login, que vuelve aquí al entrar.
  * Corre antes de dibujar la página, así no se ve la pantalla vacía ni se piden datos sin token.
  */

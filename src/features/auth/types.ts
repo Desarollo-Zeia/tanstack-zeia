@@ -55,6 +55,8 @@ export interface AuthResponse {
 export interface LoginCredentials {
   email: string
   password: string
+  /** Token firmado del botón «Revisar alerta» del correo (opcional). */
+  alerta?: string
 }
 
 export interface OcupacionalAuthResponse {

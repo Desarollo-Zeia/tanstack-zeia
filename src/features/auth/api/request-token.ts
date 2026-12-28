@@ -25,6 +25,14 @@ function isValidAuthResponse(data: unknown): data is AuthResponse {
 }
 
 export async function requestToken(credentials: LoginCredentials): Promise<AuthResponse> {
+  const payload: LoginCredentials = {
+    email: credentials.email,
+    password: credentials.password,
+  }
+  if (credentials.alerta) {
+    payload.alerta = credentials.alerta
+  }
+
   let response: Response
 
   try {
@@ -33,7 +41,7 @@ export async function requestToken(credentials: LoginCredentials): Promise<AuthR
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(credentials),
+      body: JSON.stringify(payload),
     })
   } catch {
     throw new AuthError(
