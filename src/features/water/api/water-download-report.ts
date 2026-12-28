@@ -1,6 +1,5 @@
 import { downloadExcelFile } from '@/features/dashboard/api/alerts/shared/download'
-
-const API_BASE_URL = 'https://api.energy.zeia.com.pe'
+import { ENERGY_API_ORIGIN } from '@/lib/api-config'
 
 export type WaterReportFileFormat = 'csv' | 'xlsx'
 
@@ -28,7 +27,7 @@ export async function downloadWaterReadingsReport(
     file_format: params.fileFormat,
   })
 
-  const url = `${API_BASE_URL}/api/v1/headquarter/${params.headquarterId}/water_pipe/${params.waterPipeId}/measurement_point_water/${params.measurementPointId}/readings/report?${searchParams.toString()}`
+  const url = `${ENERGY_API_ORIGIN}/api/v1/headquarter/${params.headquarterId}/water_pipe/${params.waterPipeId}/measurement_point_water/${params.measurementPointId}/readings/report?${searchParams.toString()}`
   const safePointName = params.measurementPointName.replace(/\s+/g, '_')
   const dateAfterStr = formatFilenameDate(params.dateAfter)
   const dateBeforeStr = formatFilenameDate(params.dateBefore)

@@ -23,6 +23,8 @@ export interface GeneralSearch {
   anios?: string
   /** Lo que mide la gráfica «al año»: monto (`monto`) o monto por unidad (`unitario`). Sin valor: consumo. */
   medida?: 'monto' | 'unitario'
+  /** Tipo de calendario: `toronto` = Año Toronto (fiscal nov–oct). Sin valor: Año Perú (calendario). */
+  calendario?: 'toronto'
 }
 
 /** Años de `anios`, sin repetidos ni valores inválidos (máximo `MAX_COMPARE_YEARS`). */
@@ -65,6 +67,7 @@ export function parseGeneralSearch(search: Record<string, unknown>): GeneralSear
     red: search.red === 'agua' ? 'agua' : undefined,
     anios: asYearList(search.anios),
     medida: search.medida === 'monto' || search.medida === 'unitario' ? search.medida : undefined,
+    calendario: search.calendario === 'toronto' ? 'toronto' : undefined,
   }
 }
 

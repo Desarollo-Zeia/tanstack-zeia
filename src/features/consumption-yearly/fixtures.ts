@@ -9,6 +9,7 @@ import type {
   ConsumptionYearlyResponse,
   ConsumptionYearlyYear,
   Resource,
+  YearType,
 } from './types'
 
 export interface PeriodInput {
@@ -186,14 +187,27 @@ export function buildResponse(input: {
   years: YearInput[]
   resource?: Resource
   enterpriseId?: number
+  yearType?: YearType
 }): ConsumptionYearlyResponse {
   const resource = input.resource ?? 'energy'
   const selected = input.headquarterIds.length
-  const results = input.years.map((y) => buildYear(y, selected, resource)).sort((a, b) => a.year - b.year)
+  const yearType = input.yearType ?? 'calendar'
+  const results = input.years
+    .map((y) => {
+      const built = buildYear(y, selected, resource)
+      if (yearType !== 'fiscal') return built
+      const months = [...built.months]
+        .map((m) => ({ ...m, calendar_year: m.month >= 11 ? y.year - 1 : y.year }))
+        .sort((a, b) => ((a.month - 11 + 12) % 12) - ((b.month - 11 + 12) % 12))
+        .map((m, i) => ({ ...m, fiscal_month: i + 1 }))
+      return { ...built, period_start: `${y.year - 1}-11-01`, period_end: `${y.year}-10-31`, months }
+    })
+    .sort((a, b) => a.year - b.year)
   return {
     enterprise_id: input.enterpriseId ?? 34,
     headquarter_ids: input.headquarterIds,
     unit: resource === 'water' ? 'm³' : 'kWh',
+    year_type: yearType,
     available_years: results.map((r) => r.year),
     results,
   }

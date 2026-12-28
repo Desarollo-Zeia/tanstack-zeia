@@ -20,6 +20,25 @@ describe('cycleRows', () => {
   })
 })
 
+it('cycleRows respeta el orden del Año Toronto (nov–oct) y compara contra el año fiscal anterior', () => {
+  const prev = buildYear({ year: 2026, months: { 10: { consumption: 100, amount: 50 }, 11: { consumption: 90, amount: 45 } } })
+  const year = buildYear({ year: 2027, months: { 11: { consumption: 120, amount: 60 }, 12: { consumption: 130, amount: 70 } } })
+  const rows = cycleRows({
+    yearData: year,
+    prevYearData: prev,
+    metric: 'monto',
+    currency: 'PEN',
+    unit: 'kWh',
+    monthsOrder: [11, 12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+  })
+
+  expect(rows.map((r) => r.month)).toEqual([12, 11])
+  // Noviembre 2026 (FY2027) vs noviembre 2025 (FY2026): 60 vs 45
+  expect(rows[1].pctYearAgo).toBeCloseTo(33.33, 1)
+  // Diciembre compara contra noviembre del mismo año fiscal
+  expect(rows[0].diffPrevious).toBe(10)
+})
+
 describe('rankSedes', () => {
   const response = buildResponse({
     headquarterIds: [1, 2],

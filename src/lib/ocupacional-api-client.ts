@@ -1,4 +1,5 @@
-const API_BASE_URL = 'https://api.zeia.com.pe'
+import { OCUPACIONAL_API_BASE_URL } from './api-config'
+
 const AUTH_STORAGE_KEY = 'zeia-ocupacional-auth'
 
 function getToken(): string | null {
@@ -35,7 +36,7 @@ export async function apiOcupacionalFetch<T>(path: string, options?: RequestInit
     throw new Error('No authentication token found')
   }
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  const response = await fetch(`${OCUPACIONAL_API_BASE_URL}${path}`, {
     ...options,
     headers: {
       'Content-Type': 'application/json',

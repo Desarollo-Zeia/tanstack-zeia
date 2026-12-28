@@ -41,6 +41,19 @@ export function monthsLabel(months: number[]): string {
   return contiguous ? `${monthName(first, 'short')}–${monthName(last, 'short')}` : `${sorted.length} meses`
 }
 
+/** Como `monthsLabel`, pero en el orden del calendario (Año Toronto: nov–oct). */
+export function monthsLabelInOrder(months: number[], order: number[]): string {
+  const present = order.filter((m) => months.includes(m))
+  if (present.length === 0) return ''
+  if (present.length === 1) return monthName(present[0], 'short')
+  const firstIndex = order.indexOf(present[0])
+  const lastIndex = order.indexOf(present[present.length - 1])
+  const contiguous = present.length === lastIndex - firstIndex + 1
+  return contiguous
+    ? `${monthName(present[0], 'short')}–${monthName(present[present.length - 1], 'short')}`
+    : `${present.length} meses`
+}
+
 /**
  * Rótulo de un tramo de meses sin datos en la gráfica: los que todavía no llegan
  * ("Meses por venir · oct–dic") o los que no tienen ciclo ("Sin ciclo de
@@ -177,6 +190,30 @@ export function formatCalculatedAt(iso: string | null): string | null {
   if (Number.isNaN(date.getTime())) return null
   const time = date.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hour12: false })
   return `${date.getDate()} de ${monthName(date.getMonth() + 1)}, ${time}`
+}
+
+/** "24 sep 2026, 05:30" (compacta, con año; hora local). */
+export function formatCalculatedAtShort(iso: string | null): string | null {
+  if (!iso) return null
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return null
+  const time = date.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hour12: false })
+  return `${date.getDate()} ${monthName(date.getMonth() + 1, 'short')} ${date.getFullYear()}, ${time}`
+}
+
+/** Tiempo transcurrido desde el cálculo: "hace un momento", "hace 5 min", "hace 7 h", "hace 2 días". */
+export function formatCalculatedAgo(iso: string | null, now: Date = new Date()): string | null {
+  if (!iso) return null
+  const time = Date.parse(iso)
+  if (!Number.isFinite(time)) return null
+  const seconds = Math.max(0, Math.floor((now.getTime() - time) / 1000))
+  if (seconds < 60) return 'hace un momento'
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return `hace ${minutes} min`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `hace ${hours} h`
+  const days = Math.floor(hours / 24)
+  return `hace ${days} ${days === 1 ? 'día' : 'días'}`
 }
 
 // ─── Motivos de parcialidad (`partial_reasons`) ───────────────────────────────

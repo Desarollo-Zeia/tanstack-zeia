@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 import { identifyEnergyUser } from '@/lib/analytics'
 import { requestToken, AuthError } from '@/features/auth/api/request-token'
 import { useAuth } from '@/features/auth/hooks/use-auth'
-import { getSafeRedirect } from '@/features/auth/lib/session-redirect'
+import { getAlertTokenFromRedirect, getSafeRedirect } from '@/features/auth/lib/session-redirect'
 
 interface LoginSearch {
   /** Pantalla que se abrió sin sesión (p. ej. «Revisar alerta» del correo): se vuelve a ella al entrar. */
@@ -57,7 +57,8 @@ export function LoginPage() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
-    mutation.mutate({ email, password })
+    const alerta = getAlertTokenFromRedirect(redirectTo)
+    mutation.mutate(alerta ? { email, password, alerta } : { email, password })
   }
 
   return (

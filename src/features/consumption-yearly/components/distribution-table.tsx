@@ -23,6 +23,8 @@ interface DistributionTableProps {
   /** Símbolo de la moneda de los montos ("S/"); null si no hay montos. */
   currency: string | null
   year: number
+  /** Rótulo del año anterior («2025» o «2024/25»). Sin él: year - 1. */
+  prevYearLabel?: string
   /** De qué es la variación: «del monto» o «del consumo». */
   changeOf: string
   rows: DistributionRow[]
@@ -45,6 +47,7 @@ export function DistributionTable({
   unit,
   currency,
   year,
+  prevYearLabel,
   changeOf,
   rows,
   selectedMonth,
@@ -56,6 +59,7 @@ export function DistributionTable({
     return <p className="mx-5 mb-5 mt-4 rounded-lg bg-black/[0.03] px-3 py-6 text-center text-sm text-text-muted">{emptyText}</p>
   }
   const showChange = rows.some((r) => r.change != null)
+  const previousLabel = prevYearLabel ?? String(year - 1)
 
   return (
     <div className="px-5 pb-4 pt-3">
@@ -68,8 +72,8 @@ export function DistributionTable({
               <th scope="col" className={cn(HEAD, 'text-right')}>Monto{currency ? ` en ${currency}` : ''}</th>
               <th scope="col" className={cn(HEAD, 'text-right')}>Periodo</th>
               {showChange && (
-                <th scope="col" className={cn(HEAD, 'text-right')} title={`Variación ${changeOf} frente al mismo mes de ${year - 1}`}>
-                  vs {year - 1}
+                <th scope="col" className={cn(HEAD, 'text-right')} title={`Variación ${changeOf} frente al mismo mes de ${previousLabel}`}>
+                  vs {previousLabel}
                 </th>
               )}
             </tr>

@@ -20,6 +20,7 @@ GET /enterprise/{enterprise_id}/water/consumption-yearly/?headquarter_ids=199,20
 | Parámetro | Dónde | Uso |
 |---|---|---|
 | `year` | todos | Filtra a un año. La app no lo manda en el pedido de datos: trae todos los años de una vez. |
+| `year_type` | todos | `fiscal` = Año Toronto (nov–oct, etiquetado por año de cierre). Sin él, año calendario. Solo lo pide la cuenta de Oechsle. |
 | `headquarter_ids` | enterprise | Sedes separadas por coma. No puede venir vacío (400). Si una no es de la empresa, 404. |
 
 Permisos: energía exige el módulo tarifario (`HasTarifarioModule`); sin él responde 403.

@@ -170,6 +170,42 @@ describe('enlace a una pantalla del dashboard (p. ej. «Revisar alerta» del cor
     expect(router.state.location.pathname).toBe('/energia/dashboard/home')
   })
 
+  it('envía el token de alerta al backend y lo conserva al volver al dashboard', async () => {
+    const user = userEvent.setup()
+    const router = renderAt(`${ALERT_LINK}&alerta=token-firmado`)
+
+    await screen.findByRole('heading', { name: 'Bienvenido de nuevo' })
+    expect(router.state.location.search).toEqual({
+      redirect: `${ALERT_LINK}&alerta=token-firmado`,
+    })
+
+    await logIn(user)
+
+    await waitFor(() => expect(requestToken).toHaveBeenCalled())
+    expect(vi.mocked(requestToken).mock.calls[0]?.[0]).toEqual({
+      email: AUTH.user.email,
+      password: 'clave-secreta',
+      alerta: 'token-firmado',
+    })
+    await waitFor(() => expect(router.state.location.pathname).toBe('/energia/dashboard/home'))
+    const page = router.state.matches.find((match) => match.routeId === '/energia/dashboard/home')
+    expect(page?.search).toMatchObject({ ...LINK_FILTERS, alerta: 'token-firmado' })
+  })
+
+  it('sin token de alerta no lo envía al backend', async () => {
+    const user = userEvent.setup()
+    renderAt(ALERT_LINK)
+
+    await screen.findByRole('heading', { name: 'Bienvenido de nuevo' })
+    await logIn(user)
+
+    await waitFor(() => expect(requestToken).toHaveBeenCalled())
+    expect(vi.mocked(requestToken).mock.calls[0]?.[0]).toEqual({
+      email: AUTH.user.email,
+      password: 'clave-secreta',
+    })
+  })
+
   it('también protege las pantallas de agua', async () => {
     const router = renderAt('/energia/water/dashboard/panel?sede=%223%22')
 

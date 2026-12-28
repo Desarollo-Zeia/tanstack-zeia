@@ -194,6 +194,30 @@ describe('GeneralDashboardContent', () => {
       expect(within(hero).queryByRole('button')).not.toBeInTheDocument()
     })
 
+    it('junto al título muestra cuándo se actualizaron los datos', async () => {
+      setSession({ is_user_water_monitoring: false })
+      const updated = buildResponse({
+        headquarterIds: [200],
+        years: [
+          {
+            year: 2026,
+            months: {
+              1: { consumption: 400, amount: 200, calculatedAt: '2026-02-28T05:30:00' },
+              2: { consumption: 300, amount: 150, calculatedAt: '2026-02-28T05:30:00' },
+            },
+          },
+        ],
+      })
+      mockApi()
+      vi.spyOn(yearlyApi, 'fetchConsumptionYearly').mockResolvedValue(updated)
+      renderPage(<GeneralDashboardContent search={{ ubicacion: '4' }} onSearchChange={vi.fn()} />)
+
+      const badge = await screen.findByRole('group', { name: 'Última actualización' })
+      expect(badge).toHaveTextContent('hace')
+      expect(badge).toHaveTextContent('28 feb 2026, 05:30')
+      expect(badge).toHaveAttribute('title', expect.stringContaining('05:30'))
+    })
+
     it('las cifras van en tarjetas: consumo y monto de cada servicio, y el número de inmuebles', async () => {
       mockApi()
       renderPage(<GeneralDashboardContent search={{}} onSearchChange={vi.fn()} />)
@@ -780,6 +804,93 @@ describe('GeneralDashboardContent', () => {
       // Enero: Arequipa 400 vs 900 (−500), Central 1,000 vs 800 (+200)
       expect(rows[0]).toHaveTextContent('−500 kWh')
       expect(rows[1]).toHaveTextContent('+200 kWh')
+    })
+  })
+
+  describe('Año Toronto (solo Oechsle)', () => {
+    const one: HeadquartersResponse = { count: 1, results: [energyHeadquarters.results[1]] }
+
+    it('solo aparece para la cuenta de Oechsle', async () => {
+      setSession()
+      mockApi()
+      renderPage(<GeneralDashboardContent search={{}} onSearchChange={vi.fn()} />)
+      await screen.findByRole('group', { name: 'Gasto total' })
+      expect(screen.queryByRole('group', { name: 'Tipo de calendario' })).not.toBeInTheDocument()
+    })
+
+    it('con Oechsle muestra Año Perú | Año Toronto y al cambiarlo actualiza la URL', async () => {
+      const user = userEvent.setup()
+      const onSearchChange = vi.fn()
+      setSession({ companies: [{ id: 3, name: 'Oechsle', role: 'admin' }] })
+      mockApi()
+      renderPage(<GeneralDashboardContent search={{}} onSearchChange={onSearchChange} />)
+
+      const switcher = await screen.findByRole('group', { name: 'Tipo de calendario' })
+      const peru = within(switcher).getByRole('button', { name: /Año Perú/ })
+      const toronto = within(switcher).getByRole('button', { name: /Año Toronto/ })
+      expect(peru).toHaveAttribute('aria-pressed', 'true')
+      expect(toronto).toHaveAttribute('aria-pressed', 'false')
+
+      await user.click(toronto)
+      expect(onSearchChange).toHaveBeenLastCalledWith({
+        calendario: 'toronto',
+        anio: undefined,
+        mes: undefined,
+        anios: undefined,
+      })
+    })
+
+    it('en Año Toronto pide year_type=fiscal y muestra el año fiscal nov–oct (2025/26)', async () => {
+      setSession({ companies: [{ id: 3, name: 'Oechsle', role: 'admin' }], is_user_water_monitoring: false })
+      const fiscal = buildResponse({
+        headquarterIds: [200],
+        yearType: 'fiscal',
+        years: [
+          { year: 2025, months: { 11: { consumption: 300, amount: 150 } } },
+          {
+            year: 2026,
+            months: {
+              11: { consumption: 400, amount: 200 },
+              12: { consumption: 300, amount: 150 },
+              1: { consumption: 350, amount: 175 },
+            },
+          },
+        ],
+      })
+      vi.spyOn(headquartersApi, 'fetchHeadquarters').mockResolvedValue(one)
+      const spy = vi.spyOn(yearlyApi, 'fetchConsumptionYearly').mockImplementation(async (_resource, scope, options) => {
+        if (scope.kind === 'headquarter' && options?.year) {
+          return buildResponse({ headquarterIds: [scope.headquarterId], years: [], yearType: 'fiscal' })
+        }
+        return fiscal
+      })
+
+      renderPage(<GeneralDashboardContent search={{ calendario: 'toronto' }} onSearchChange={vi.fn()} />)
+
+      const hero = await screen.findByRole('region', { name: 'Gasto total · Sede Arequipa · 2025/26' })
+      expect(hero).toHaveTextContent('Lo que gastó Sede Arequipa en 2025/26')
+      expect(spy).toHaveBeenCalledWith('energy', { kind: 'headquarter', headquarterId: 200 }, { yearType: 'fiscal' })
+      expect(within(screen.getByRole('group', { name: 'Año' })).getByRole('combobox')).toHaveTextContent('2025/26')
+      expect(screen.getByRole('group', { name: 'Tipo de calendario' })).toBeInTheDocument()
+
+      const months = screen.getByRole('group', { name: 'Luz: meses de 2025/26' })
+      const buttons = within(months).getAllByRole('button')
+      expect(buttons[0]).toHaveAccessibleName(/^Noviembre 2025/)
+      expect(buttons[1]).toHaveAccessibleName(/^Diciembre 2025/)
+      expect(buttons[2]).toHaveAccessibleName(/^Enero 2026/)
+
+      expect(screen.getByRole('table', { name: 'Luz: distribución de 2025/26' })).toBeInTheDocument()
+      expect(screen.getByRole('columnheader', { name: 'vs 2024/25' })).toBeInTheDocument()
+    })
+
+    it('sin Oechsle, una URL con calendario=toronto se ignora y usa el año calendario', async () => {
+      setSession({ is_user_water_monitoring: false })
+      const spy = mockApi()
+      renderPage(<GeneralDashboardContent search={{ calendario: 'toronto' }} onSearchChange={vi.fn()} />)
+
+      const hero = await screen.findByRole('region', { name: 'Gasto total · Todos los inmuebles · 2026' })
+      expect(hero).toBeInTheDocument()
+      expect(spy).toHaveBeenCalledWith('energy', { kind: 'enterprise', enterpriseId: 34, headquarterIds: [199, 200] })
     })
   })
 })

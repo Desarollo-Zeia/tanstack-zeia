@@ -61,6 +61,33 @@ describe('useConsumptionYearly', () => {
     expect(result.current.data).toBeUndefined()
   })
 
+  it('en Año Toronto pasa yearType=fiscal en la sede y en la empresa', async () => {
+    const spy = vi.spyOn(api, 'fetchConsumptionYearly').mockImplementation(async (_resource, scope) =>
+      scope.kind === 'headquarter'
+        ? buildResponse({ headquarterIds: [scope.headquarterId], years: [], enterpriseId: 3, yearType: 'fiscal' })
+        : buildResponse({ headquarterIds: scope.headquarterIds ?? [], years: [year2026], enterpriseId: 3, yearType: 'fiscal' })
+    )
+
+    const { result } = renderHook(
+      () => useConsumptionYearly('energy', { sedeIds: [67, 68], probeSedeId: 67, yearType: 'fiscal' }),
+      { wrapper: wrapper() }
+    )
+
+    await waitFor(() => expect(result.current.data?.headquarter_ids).toEqual([67, 68]))
+    expect(spy).toHaveBeenNthCalledWith(
+      1,
+      'energy',
+      { kind: 'headquarter', headquarterId: 67 },
+      { year: new Date().getFullYear(), yearType: 'fiscal' }
+    )
+    expect(spy).toHaveBeenNthCalledWith(
+      2,
+      'energy',
+      { kind: 'enterprise', enterpriseId: 3, headquarterIds: [67, 68] },
+      { yearType: 'fiscal' }
+    )
+  })
+
   it('informa el error si falla el pedido', async () => {
     vi.spyOn(api, 'fetchConsumptionYearly').mockRejectedValue(new Error('403'))
     const { result } = renderHook(() => useConsumptionYearly('energy', { sedeIds: [67, 68], probeSedeId: 67 }), {

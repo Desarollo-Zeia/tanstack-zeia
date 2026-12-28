@@ -1,6 +1,5 @@
 import type { LoginCredentials, OcupacionalAuthResponse } from '../types'
-
-const API_BASE_URL = 'https://api.zeia.com.pe'
+import { OCUPACIONAL_API_BASE_URL } from '@/lib/api-config'
 
 type ErrorCode = 'NETWORK_ERROR' | 'SERVER_ERROR' | 'INVALID_RESPONSE' | 'UNKNOWN_ERROR'
 
@@ -36,7 +35,7 @@ export async function requestOcupacionalToken(
   let response: Response
 
   try {
-    response = await fetch(`${API_BASE_URL}/account/api/token/`, {
+    response = await fetch(`${OCUPACIONAL_API_BASE_URL}/account/api/token/`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
