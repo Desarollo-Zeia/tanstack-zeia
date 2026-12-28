@@ -1,7 +1,10 @@
 import { cn } from '@/lib/utils'
 import { emptyMonthRuns, percentChange } from '../lib/yearly-data'
+import { CALENDAR_YEAR, calendarYearOf, type CalendarConfig } from '../lib/year-compare'
 import { describeGap, monthName } from '../lib/yearly-format'
 import { DeltaText } from './year-ui'
+
+const ALL_MONTHS = Array.from({ length: 12 }, (_, i) => i + 1)
 
 export interface MonthBarDatum {
   value: number | null
@@ -48,6 +51,12 @@ interface MonthBarsProps {
   average?: number | null
   /** Total del año: debajo del valor de cada barra va qué parte del año es ("38%"). */
   total?: number | null
+  /** Meses de las barras, en el orden del calendario (Año Perú: 1–12; Año Toronto: 11–10). */
+  months?: number[]
+  /** Calendario para los años de cada mes en las descripciones. */
+  calendar?: CalendarConfig
+  /** Rótulo de un tramo sin datos cuando el orden no es enero–diciembre. */
+  gapLabel?: (months: number[]) => { long: string; short: string }
 }
 
 /** Las barras más altas ocupan esta fracción del alto: el resto queda para los textos de encima. */
@@ -77,6 +86,9 @@ export function MonthBars({
   compact = false,
   average = null,
   total = null,
+  months = ALL_MONTHS,
+  calendar = CALENDAR_YEAR,
+  gapLabel,
 }: MonthBarsProps) {
   const max = Math.max(0, ...data.flatMap((d) => [d.value ?? 0, d.previous ?? 0]), average ?? 0)
   const heightOf = (value: number) => (max > 0 ? (value / max) * 100 * BAR_ROOM : 0)
@@ -87,7 +99,9 @@ export function MonthBars({
     <div className="relative">
       <div role="group" aria-label={label ?? `Meses de ${year}`} className="flex gap-1 sm:gap-1.5">
         {data.map((d, index) => {
-          const month = index + 1
+          const month = months[index] ?? index + 1
+          const calendarYear = calendarYearOf(year, month, calendar)
+          const previousCalendarYear = calendarYearOf(year - 1, month, calendar)
           const selected = month === selectedMonth
           const hasValue = d.value != null
           const name = monthName(month, 'title')
@@ -95,8 +109,8 @@ export function MonthBars({
           const share = total && hasValue && total > 0 ? Math.round((d.value! / total) * 100) : null
           const detail = d.detail ? ` (${d.detail})` : ''
           const description = [
-            `${name} ${year}: ${hasValue ? `${formatFull(d.value!)}${detail}` : d.hasCycle ? (d.missingLabel ?? 'ciclo sin dato') : 'sin ciclo de facturación'}`,
-            d.previous != null ? `${name} ${year - 1}: ${formatFull(d.previous)}` : null,
+            `${name} ${calendarYear}: ${hasValue ? `${formatFull(d.value!)}${detail}` : d.hasCycle ? (d.missingLabel ?? 'ciclo sin dato') : 'sin ciclo de facturación'}`,
+            d.previous != null ? `${name} ${previousCalendarYear}: ${formatFull(d.previous)}` : null,
             d.inProgress ? 'ciclo en curso' : null,
           ]
             .filter(Boolean)
@@ -198,7 +212,7 @@ export function MonthBars({
       )}
 
       {gaps.map((gap) => {
-        const label = describeGap(gap.start, gap.end, year)
+        const label = gapLabel ? gapLabel(months.slice(gap.start - 1, gap.end)) : describeGap(gap.start, gap.end, year)
         return (
           <span
             key={gap.start}

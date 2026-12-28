@@ -38,6 +38,19 @@ describe('buildConsumptionYearlyPath', () => {
     )
   })
 
+  it('pide el Año Toronto con year_type=fiscal', () => {
+    expect(
+      buildConsumptionYearlyPath('energy', { kind: 'headquarter', headquarterId: 67 }, { yearType: 'fiscal' })
+    ).toBe('/headquarter/67/energy/consumption-yearly/?year_type=fiscal')
+    expect(
+      buildConsumptionYearlyPath(
+        'water',
+        { kind: 'enterprise', enterpriseId: 3, headquarterIds: [1, 2] },
+        { year: 2026, yearType: 'fiscal' }
+      )
+    ).toBe('/enterprise/3/water/consumption-yearly/?headquarter_ids=1%2C2&year=2026&year_type=fiscal')
+  })
+
   it('rechaza lo que el backend respondería con 400', () => {
     expect(() =>
       buildConsumptionYearlyPath('energy', { kind: 'enterprise', enterpriseId: 34, headquarterIds: [] })

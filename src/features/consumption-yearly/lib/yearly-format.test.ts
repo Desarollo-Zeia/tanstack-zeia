@@ -15,6 +15,7 @@ import {
   formatPeriod,
   monthName,
   monthsLabel,
+  monthsLabelInOrder,
 } from './yearly-format'
 
 describe('yearly-format', () => {
@@ -78,6 +79,8 @@ describe('yearly-format', () => {
     expect(monthsLabel([1, 2, 3, 4, 5, 6, 7, 8, 9])).toBe('ene–sep')
     expect(monthsLabel([9])).toBe('sep')
     expect(monthsLabel([1, 3, 5])).toBe('3 meses')
+    expect(monthsLabelInOrder([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], [11, 12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])).toBe('nov–oct')
+    expect(monthsLabelInOrder([12, 1], [11, 12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])).toBe('dic–ene')
   })
 
   it('muestra el período real de los ciclos', () => {
