@@ -1,11 +1,11 @@
 import type { User } from '@/features/auth/types'
 import { resolveCalendar, type CalendarConfig } from './year-compare'
 
-const OECHSLE_ACCOUNT = /oechsle|tiendas\s+peruanas/i
+const SCOTIABANK_ACCOUNT = /scotiabank/i
 
-/** El Año Toronto (ciclo fiscal nov–oct) solo está habilitado para la cuenta de Oechsle. */
+/** El Año Toronto (ciclo fiscal nov–oct) solo está habilitado para la cuenta de Scotiabank. */
 export function canUseTorontoCalendar(user: User | null): boolean {
-  return (user?.companies ?? []).some((company) => OECHSLE_ACCOUNT.test(company.name))
+  return (user?.companies ?? []).some((company) => SCOTIABANK_ACCOUNT.test(company.name))
 }
 
 export function resolveGeneralCalendar(user: User | null, calendario: 'toronto' | undefined): CalendarConfig {

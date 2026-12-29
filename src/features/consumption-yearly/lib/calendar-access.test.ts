@@ -20,17 +20,20 @@ function userWithCompanies(names: string[]): User {
 }
 
 describe('calendario Año Toronto', () => {
-  it('solo está habilitado para la cuenta de Oechsle (o Tiendas Peruanas)', () => {
-    expect(canUseTorontoCalendar(userWithCompanies(['Oechsle']))).toBe(true)
-    expect(canUseTorontoCalendar(userWithCompanies(['Tiendas Peruanas']))).toBe(true)
+  it('solo está habilitado para la cuenta de Scotiabank', () => {
+    expect(canUseTorontoCalendar(userWithCompanies(['Scotiabank']))).toBe(true)
+    expect(canUseTorontoCalendar(userWithCompanies(['Banco Scotiabank']))).toBe(true)
+    expect(canUseTorontoCalendar(userWithCompanies(['Oechsle']))).toBe(false)
+    expect(canUseTorontoCalendar(userWithCompanies(['Tiendas Peruanas']))).toBe(false)
     expect(canUseTorontoCalendar(userWithCompanies(['KFC']))).toBe(false)
     expect(canUseTorontoCalendar(null)).toBe(false)
   })
 
   it('resuelve Año Toronto solo si está permitido y se pidió en la URL', () => {
-    const oechsle = userWithCompanies(['Oechsle'])
-    expect(resolveGeneralCalendar(oechsle, 'toronto')).toEqual({ kind: 'fiscal', startMonth: 11 })
-    expect(resolveGeneralCalendar(oechsle, undefined)).toEqual(CALENDAR_YEAR)
+    const scotiabank = userWithCompanies(['Scotiabank'])
+    expect(resolveGeneralCalendar(scotiabank, 'toronto')).toEqual({ kind: 'fiscal', startMonth: 11 })
+    expect(resolveGeneralCalendar(scotiabank, undefined)).toEqual(CALENDAR_YEAR)
+    expect(resolveGeneralCalendar(userWithCompanies(['Oechsle']), 'toronto')).toEqual(CALENDAR_YEAR)
     expect(resolveGeneralCalendar(userWithCompanies(['KFC']), 'toronto')).toEqual(CALENDAR_YEAR)
   })
 })

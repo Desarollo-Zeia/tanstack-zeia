@@ -807,21 +807,21 @@ describe('GeneralDashboardContent', () => {
     })
   })
 
-  describe('Año Toronto (solo Oechsle)', () => {
+  describe('Año Toronto (solo Scotiabank)', () => {
     const one: HeadquartersResponse = { count: 1, results: [energyHeadquarters.results[1]] }
 
-    it('solo aparece para la cuenta de Oechsle', async () => {
-      setSession()
+    it('solo aparece para la cuenta de Scotiabank', async () => {
+      setSession({ companies: [{ id: 3, name: 'Oechsle', role: 'admin' }] })
       mockApi()
       renderPage(<GeneralDashboardContent search={{}} onSearchChange={vi.fn()} />)
       await screen.findByRole('group', { name: 'Gasto total' })
       expect(screen.queryByRole('group', { name: 'Tipo de calendario' })).not.toBeInTheDocument()
     })
 
-    it('con Oechsle muestra Año Perú | Año Toronto y al cambiarlo actualiza la URL', async () => {
+    it('con Scotiabank muestra Año Perú | Año Toronto y al cambiarlo actualiza la URL', async () => {
       const user = userEvent.setup()
       const onSearchChange = vi.fn()
-      setSession({ companies: [{ id: 3, name: 'Oechsle', role: 'admin' }] })
+      setSession({ companies: [{ id: 3, name: 'Scotiabank', role: 'admin' }] })
       mockApi()
       renderPage(<GeneralDashboardContent search={{}} onSearchChange={onSearchChange} />)
 
@@ -841,7 +841,7 @@ describe('GeneralDashboardContent', () => {
     })
 
     it('en Año Toronto pide year_type=fiscal y muestra el año fiscal nov–oct (2025/26)', async () => {
-      setSession({ companies: [{ id: 3, name: 'Oechsle', role: 'admin' }], is_user_water_monitoring: false })
+      setSession({ companies: [{ id: 3, name: 'Scotiabank', role: 'admin' }], is_user_water_monitoring: false })
       const fiscal = buildResponse({
         headquarterIds: [200],
         yearType: 'fiscal',
@@ -883,7 +883,7 @@ describe('GeneralDashboardContent', () => {
       expect(screen.getByRole('columnheader', { name: 'vs 2024/25' })).toBeInTheDocument()
     })
 
-    it('sin Oechsle, una URL con calendario=toronto se ignora y usa el año calendario', async () => {
+    it('sin Scotiabank, una URL con calendario=toronto se ignora y usa el año calendario', async () => {
       setSession({ is_user_water_monitoring: false })
       const spy = mockApi()
       renderPage(<GeneralDashboardContent search={{ calendario: 'toronto' }} onSearchChange={vi.fn()} />)
