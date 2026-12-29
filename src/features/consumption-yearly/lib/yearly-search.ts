@@ -11,7 +11,7 @@ export interface GeneralSearch {
   ubicacion?: string
   /** Id de la sede. Sin valor: todas las sedes de la ubicación. */
   sede?: string
-  /** Año (YYYY). Sin valor: el último año con ciclos. */
+  /** Año (YYYY). Sin valor: el último año con ciclos hasta el año en curso. */
   anio?: string
   /** Mes (1-12) elegido en la gráfica: el detalle por sede (o por ciclo) muestra ese mes. Sin valor: el año completo. */
   mes?: string

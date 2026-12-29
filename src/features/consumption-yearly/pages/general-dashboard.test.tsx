@@ -468,6 +468,27 @@ describe('GeneralDashboardContent', () => {
       expect(onSearchChange).toHaveBeenLastCalledWith({ anio: '2025', mes: undefined })
     })
 
+    it('con un año siguiente en los datos, por defecto muestra Año Perú y el año en curso, no el siguiente', async () => {
+      const currentYear = new Date().getFullYear()
+      setSession({ companies: [{ id: 3, name: 'Scotiabank', role: 'admin' }], is_user_water_monitoring: false })
+      const withNextYear = buildResponse({
+        headquarterIds: [199, 200],
+        years: [
+          { year: currentYear, months: { 1: month([{ id: 199, consumption: 1000, amount: 500 }]) } },
+          { year: currentYear + 1, months: { 1: month([{ id: 199, consumption: 200, amount: 100 }]) } },
+        ],
+      })
+      mockApi({ energy: withNextYear })
+      renderPage(<GeneralDashboardContent search={{}} onSearchChange={vi.fn()} />)
+
+      const hero = await screen.findByRole('region', { name: `Gasto total · Todos los inmuebles · ${currentYear}` })
+      expect(hero).toBeInTheDocument()
+      expect(within(screen.getByRole('group', { name: 'Año' })).getByRole('combobox')).toHaveTextContent(String(currentYear))
+      const switcher = screen.getByRole('group', { name: 'Tipo de calendario' })
+      expect(within(switcher).getByRole('button', { name: /Año Perú/ })).toHaveAttribute('aria-pressed', 'true')
+      expect(within(switcher).getByRole('button', { name: /Año Toronto/ })).toHaveAttribute('aria-pressed', 'false')
+    })
+
     it('la ubicación filtra las sedes de los dos servicios', async () => {
       const spy = mockApi()
       renderPage(<GeneralDashboardContent search={{ ubicacion: '4' }} onSearchChange={vi.fn()} />)

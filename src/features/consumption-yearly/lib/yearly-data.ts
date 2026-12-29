@@ -72,10 +72,20 @@ export function findYear(
   return response.results.find((r) => r.year === year) ?? null
 }
 
-/** Año a mostrar: el pedido si tiene ciclos; si no, el último disponible. */
-export function resolveYear(availableYears: number[], requested: number | null): number | null {
+/**
+ * Año a mostrar: el pedido si tiene ciclos; si no, el último hasta el año en curso
+ * (un año siguiente con ciclos en curso, como 2027 en diciembre de 2026, no sale primero).
+ * Si todos los años disponibles son futuros, el menor de ellos.
+ */
+export function resolveYear(
+  availableYears: number[],
+  requested: number | null,
+  currentYear: number = new Date().getFullYear()
+): number | null {
   if (requested != null && availableYears.includes(requested)) return requested
-  return availableYears.length > 0 ? Math.max(...availableYears) : null
+  if (availableYears.length === 0) return null
+  const upToCurrent = availableYears.filter((year) => year <= currentYear)
+  return upToCurrent.length > 0 ? Math.max(...upToCurrent) : Math.min(...availableYears)
 }
 
 /** Mes `month` (1-12) del año, buscándolo por su número. */

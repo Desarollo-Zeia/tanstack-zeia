@@ -207,7 +207,7 @@ export function GeneralDashboardContent({ search, onSearchChange }: GeneralDashb
   const commonCurrency = pickMainCurrency(views.map((v) => v.response))
   const metric: YearlyMetric = search.ver === 'consumo' || !commonCurrency ? 'consumo' : 'monto'
 
-  const years = [...new Set(views.flatMap((v) => v.response.available_years))].sort((a, b) => a - b)
+  const years = [...new Set(views.flatMap((v) => availableYears(v.response, calendar)))].sort((a, b) => a - b)
   const year = resolveYear(years, paramToNumber(search.anio))
   const serviceUpdates = views.map((view) => ({
     label: RESOURCE_META[view.resource].label,

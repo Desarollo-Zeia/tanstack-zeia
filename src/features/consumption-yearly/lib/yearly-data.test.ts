@@ -104,11 +104,17 @@ describe('montos y moneda', () => {
 describe('años y meses', () => {
   const year2026 = findYear(multiSede, 2026)
 
-  it('respeta el año pedido si existe; si no, usa el último', () => {
-    expect(resolveYear([2025, 2026], 2025)).toBe(2025)
-    expect(resolveYear([2025, 2026], 2019)).toBe(2026)
-    expect(resolveYear([2025, 2026], null)).toBe(2026)
-    expect(resolveYear([], 2026)).toBeNull()
+  it('respeta el año pedido si existe; si no, usa el último hasta el año en curso', () => {
+    expect(resolveYear([2025, 2026], 2025, 2026)).toBe(2025)
+    expect(resolveYear([2025, 2026], 2019, 2026)).toBe(2026)
+    expect(resolveYear([2025, 2026], null, 2026)).toBe(2026)
+    // Un 2027 con ciclos en curso no sale primero en diciembre de 2026
+    expect(resolveYear([2025, 2026, 2027], null, 2026)).toBe(2026)
+    // Si se pidió 2027 a propósito, se respeta
+    expect(resolveYear([2025, 2026, 2027], 2027, 2026)).toBe(2027)
+    // Si solo hay años futuros, muestra el menor
+    expect(resolveYear([2027, 2028], null, 2026)).toBe(2027)
+    expect(resolveYear([], 2026, 2026)).toBeNull()
   })
 
   it('devuelve los 12 meses con null donde no hay ciclo (nunca 0)', () => {
